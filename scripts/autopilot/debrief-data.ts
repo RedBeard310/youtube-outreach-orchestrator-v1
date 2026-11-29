@@ -6561,6 +6561,26 @@ async function main(): Promise<void> {
         condition_coverage_pct: passes.length > 0
           ? passes[passes.length - 1]!.conditionCoveragePct : null,
         methods_dead: passes.length > 0 ? passes[passes.length - 1]!.deadMethods : null,
+        // AND THE CONDITION THAT HAS LED THAT LIST FOR THREE WEEKS IS ONE GATE, NOT
+        // THE WEB (2026-11-29). `cross-domain redirect` was the cycle's largest fault
+        // condition again today, 209 of 643 method errors (33%), and it has held that
+        // place since 11-08. It is not a web-wide problem and no amount of fetch
+        // hardening touches it: nine collection methods start from `ctx.website`, so
+        // ONE refused hop on ONE lead prints a fault under every one of them. ~37
+        // refused hops this cycle, ~209 faults. The roll-up counts methods and cannot
+        // say that, by construction — the 10-22 lesson one stage earlier.
+        //
+        // The gate has named its own verdicts on one line of the collect log since
+        // 11-22 and nothing read them, so the symptom was published here every morning
+        // and the cause nowhere, and pricing it on 11-29 took a hand grep. Read
+        // `followed` against `seen` (1 of 37 this cycle) and then the split:
+        // `hostScreen` is the gate working as intended, `pageEvidence` is a parked or
+        // bare destination, and `domainLabel` is the creator's own branded shortener
+        // pointing at their firm — the bucket the 11-08 gate was built to rescue and
+        // mostly does not, 26 of this cycle's 36 refusals. Loosening that one is an
+        // ownership-gate decision and Casey's call; this sizes it. Null is a pass that
+        // printed no gate line, which is unknown and NOT a gate that refused nobody.
+        redirect_gate: passes.length > 0 ? passes[passes.length - 1]!.redirectGate : null,
         // AND EVERY FIELD ABOVE DESCRIBES ONE PASS OF THE FOUR THIS CYCLE RAN (2026-11-09).
         // The lane collects every six hours. The whole block is read off
         // `passes[passes.length - 1]`, which is right for "is the lane working right now"
@@ -7143,6 +7163,34 @@ async function main(): Promise<void> {
         'window. cycle.methods_found and already_on_file are null unless EVERY measured ' +
         'pass carried the line, because a partial sum understates it silently. The whole ' +
         'block is null on an unreadable log: unknown, NOT a quiet lane. ' +
+        'AND READ redirect_gate BEFORE READING "cross-domain redirect" AS A WEB-WIDE ' +
+        'PROBLEM (2026-11-29): that condition has led the roll-up for three weeks — 209 ' +
+        'of 643 method errors this cycle, 33% — and it is ONE gate refusing ONE hop per ' +
+        'lead, not the web failing. Nine collection methods start from ctx.website, so a ' +
+        'single refused redirect on a single lead prints a fault under every one of them, ' +
+        'and the roll-up counts METHODS: 37 refused hops arrived as about 209 faults. That ' +
+        'is the 10-22 lesson (one condition on one lead arrives once per method) one stage ' +
+        'earlier, in the stage that causes it, and it had already pointed three mornings of ' +
+        'fault-chasing at fetch hardening that cannot touch this. The gate has named its ' +
+        'own verdicts on one line of the collect log since 11-22 and nothing here read ' +
+        'them, so the symptom was published every morning in method_condition_list and the ' +
+        'cause nowhere; sizing it on 11-29 took a hand grep of four passes. READ followed ' +
+        'AGAINST seen FIRST — 1 of 37 this cycle — because a gate that follows almost ' +
+        'nothing is not a gate that caught 36 strangers, and every refusal costs that lead ' +
+        'all nine website-first methods for the pass. Then read the split, which is the ' +
+        'decision: hostScreen is the gate working as intended (a redirector, a link-in-bio ' +
+        'host, a Google search URL, never the creator\'s site), pageEvidence is a domain ' +
+        'that reads like them landing on a page that does not name them, and domainLabel is ' +
+        'the creator\'s own branded shortener pointing at their firm — 26 of this cycle\'s ' +
+        '36 refusals, and the bucket the 11-08 gate was built to rescue and mostly does ' +
+        'not. Loosening domainLabel to page evidence alone, for a link the creator declared ' +
+        'themselves, is an ownership-gate decision under the 2026-08-18 audit\'s house rule, ' +
+        'so it is CASEY\'S CALL: this field sizes it and never takes it. example is one ' +
+        'untouched hop off the line (the 11-04 rule), and cycle.redirect_gate.passes is how ' +
+        'many measured passes printed the line against passes_measured, so a partial sum is ' +
+        'visible rather than reading as the whole cycle. Null is a pass that printed no gate ' +
+        'line, which is a pass predating 11-22 OR one where no declared link hopped at all: ' +
+        'unknown, and NOT a gate that refused nobody. ' +
         'A climbing collect_book_stranded is the real fault ' +
         'signal (a selector gap has reopened). Emails here are unverified: the verify pass ' +
         'decides which ones flip to approved_hold.',

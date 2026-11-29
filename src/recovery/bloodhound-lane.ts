@@ -1568,6 +1568,65 @@ export type CollectPass = {
   conditionCoveragePct: number | null;
   /** Method ids the collect CLI's breaker took out of the pass. */
   deadMethods: string[] | null;
+  /** What the declared-website redirect gate did in this pass, in LEADS
+   *  (2026-11-29). See `RedirectGate` for why the condition roll-up above cannot
+   *  answer this. Null when the pass printed no gate line, which is a pass that
+   *  predates it (2026-11-22) OR a pass where no declared link hopped at all:
+   *  unknown, and NOT measured-as-zero. */
+  redirectGate: RedirectGate | null;
+};
+
+/** The declared-website redirect gate's own verdicts for one collect pass.
+ *
+ *  WHY THE CONDITION ROLL-UP CANNOT ANSWER THIS (2026-11-29). `cross-domain
+ *  redirect` has been the largest fault condition in this lane for three weeks
+ *  running — 209 of 643 method errors this cycle, 33% — and it is NOT a web-wide
+ *  problem. It is one gate, refusing one hop, per lead: nine of the lane's
+ *  collection methods start from `ctx.website`, so ~15 refused hops arrive
+ *  downstream as ~90 faults under six method names. The roll-up counts the
+ *  METHODS that died, which is the 2026-10-22 lesson (one condition on one lead
+ *  arrives once per method) one stage earlier, in the stage that causes it.
+ *
+ *  `followOwnedRedirect` in youtube-email-outreach-v1 has named its own verdicts
+ *  since 2026-11-22 and they are printed on one line of the collect log. Nothing
+ *  read them, so the symptom was published every morning in `method_condition_list`
+ *  and the cause was published nowhere, and pricing it took a hand grep of the
+ *  collect log on 2026-11-29 — the exact fault class this block keeps closing
+ *  (10-09: a reason sitting in the log with no counter able to read it).
+ *
+ *  The split IS the decision, and the three buckets want opposite repairs:
+ *
+ *   - `hostScreen`    the hop landed on a redirector, a link-in-bio host or a
+ *                     Google search URL. Working as intended; those are never the
+ *                     creator's site and no change should rescue them.
+ *   - `domainLabel`   the destination domain does not read like the creator's
+ *                     name. This is the bucket holding a creator's own branded
+ *                     shortener pointing at their firm, which the 11-08 gate was
+ *                     built to rescue and mostly does not. Loosening it to "page
+ *                     evidence alone, for a link the creator declared themselves"
+ *                     is an ownership-gate decision, which is CASEY'S CALL under
+ *                     the 2026-08-18 audit's house rule. This measures the size
+ *                     of that call; it does not take it.
+ *   - `pageEvidence`  the domain reads like them and the landed page does not name
+ *                     them. A parked domain, a holding page, or a real miss.
+ *
+ *  READ `followed` AGAINST `seen` BEFORE READING A LOW NUMBER AS A WORKING GATE:
+ *  every refusal costs that lead all nine website-first methods for the pass, so
+ *  a gate that follows 1 hop of 37 is not a gate that found 36 strangers, it is a
+ *  gate whose bar almost nothing clears. */
+export type RedirectGate = {
+  /** Declared websites that redirected off their own registrable domain. */
+  seen: number;
+  /** ...of which followed as the creator's own site. */
+  followed: number;
+  hostScreen: number;
+  domainLabel: number;
+  pageEvidence: number;
+  unreadableDestination: number;
+  /** One untouched `from -> to (channel "...")` example off the line, the way the
+   *  plan's not-live rows carry one (2026-11-04): a condensed count drops the
+   *  thing a reader decides on. Null when the line named none. */
+  example: string | null;
 };
 
 /** Causes a method emits ON PURPOSE to describe what it read, not to report a failure.
@@ -1624,6 +1683,38 @@ export function parseCauseEntries(namedPart: string): { cause: string; count: nu
   return out;
 }
 
+/** Read one `Declared-redirect gate:` line into its verdicts.
+ *
+ *  Each phrase is matched on its own. The clause order is fixed in the emitter and
+ *  reading it positionally would be shorter, but the emitter also appends two
+ *  optional tails (`unreadableDestination`, the examples), so a positional parse
+ *  would be one emitter tweak away from reading the wrong number as the wrong
+ *  verdict — and a verdict split that silently swaps two buckets is worse than no
+ *  split at all, because the two buckets want opposite repairs. A phrase that is
+ *  absent reads 0: the emitter prints every one of the four it always prints, so
+ *  absence here means the wording changed, which the caller sees as a gate that
+ *  refused nobody while `seen` says otherwise. */
+export function parseRedirectGate(line: string): RedirectGate | null {
+  const seen = /gate: (\d+) declared website\(s\) redirected/.exec(line);
+  if (!seen) return null;
+  const n = (re: RegExp): number => {
+    const m = re.exec(line);
+    return m ? Number(m[1]) : 0;
+  };
+  // Kept to the distinctive middle of each clause so a reworded preamble or tail
+  // cannot break the match.
+  const example = /Examples — (.+)$/.exec(line)?.[1]?.trim() ?? null;
+  return {
+    seen: Number(seen[1]),
+    followed: n(/(\d+) followed as the creator's own/),
+    hostScreen: n(/(\d+) refused as a redirector or link-in-bio host/),
+    domainLabel: n(/(\d+) refused because the destination domain does not read like/),
+    pageEvidence: n(/(\d+) refused because the landed page does not name them/),
+    unreadableDestination: n(/(\d+) had an unreadable destination URL/),
+    example: example && example.length > 0 ? example : null,
+  };
+}
+
 /** Every COMPLETED pass in a collect log, oldest first. A pass still running has
  *  written no summary line yet and is deliberately not counted. */
 export function collectPasses(logText: string, minSample = 30): CollectPass[] {
@@ -1638,6 +1729,11 @@ export function collectPasses(logText: string, minSample = 30): CollectPass[] {
   // collect CLI's own "; and N rarer cause(s)" tail.
   const CAUSES_ALL = /^\[bloodhound\] Method error causes: \d+ across \d+ cause\(s\), top \d+% — ([^;]+)/;
   const DEAD = /^\[bloodhound\] Breaker tripped on \d+ method\(s\): (.+)$/;
+  // The declared-redirect gate's own verdicts (youtube-email-outreach-v1, 2026-11-22).
+  // Matched phrase by phrase rather than as one long alternation, because the CLI
+  // appends the `unreadableDestination` clause and the examples only when they exist —
+  // a single rigid pattern would silently match nothing on the passes that have them.
+  const REDIRECT = /^\[bloodhound\] Declared-redirect gate: (\d+) declared website\(s\) redirected off their own domain/;
   const out: CollectPass[] = [];
   // The newest summary line ACCEPTED into `out`, or null. A short tail-of-lap batch is
   // skipped below, and without this its trailing lines would attach to the previous
@@ -1702,6 +1798,11 @@ export function collectPasses(logText: string, minSample = 30): CollectPass[] {
       }
       continue;
     }
+    const r = REDIRECT.exec(line);
+    if (r) {
+      if (current) current.redirectGate = parseRedirectGate(line);
+      continue;
+    }
     const m = SUMMARY.exec(line);
     if (!m) continue;
     const hit = Number(m[2]), of = Number(m[3]);
@@ -1717,6 +1818,7 @@ export function collectPasses(logText: string, minSample = 30): CollectPass[] {
       causeList: null, topFaultCause: null, topFaultCauseCount: null, topFaultCausePct: null,
       conditionList: null, topFaultCondition: null, topFaultConditionCount: null,
       topFaultConditionPct: null, conditionCoveragePct: null,
+      redirectGate: null,
     };
     out.push(pass);
     current = pass;
@@ -1748,6 +1850,13 @@ export type CollectCycle = {
   /** What share of the cycle's method errors the newest pass holds, which is the
    *  share of the cycle every per-pass field published beside this one describes. */
   newest_pass_error_share_pct: number | null;
+  /** The declared-redirect gate's verdicts summed over the cycle, in LEADS — the
+   *  cause behind `cross-domain redirect`, which has led `condition_list` for
+   *  three weeks. See `RedirectGate`. Null when no measured pass printed the line.
+   *  `passes` is how many of them did, so a partial sum is visible rather than
+   *  reading as the whole cycle (the 2026-11-12 coverage rule); it is never
+   *  silently padded with the passes that printed nothing. */
+  redirect_gate: (RedirectGate & { passes: number; passes_measured: number }) | null;
 };
 
 /**
@@ -1829,6 +1938,25 @@ export function aggregateCollectPasses(passes: CollectPass[]): CollectCycle | nu
     newest_pass_error_share_pct: errors !== null && errors > 0 && newestErrors !== null
       ? Math.round((newestErrors / errors) * 100)
       : null,
+    redirect_gate: (() => {
+      const withGate = passes.filter((p) => p.redirectGate !== null);
+      if (withGate.length === 0) return null;
+      const sum = (f: (g: RedirectGate) => number) =>
+        withGate.reduce((s, p) => s + f(p.redirectGate!), 0);
+      return {
+        seen: sum((g) => g.seen),
+        followed: sum((g) => g.followed),
+        hostScreen: sum((g) => g.hostScreen),
+        domainLabel: sum((g) => g.domainLabel),
+        pageEvidence: sum((g) => g.pageEvidence),
+        unreadableDestination: sum((g) => g.unreadableDestination),
+        // The NEWEST example, so a reader looking at today's number sees a hop
+        // from today rather than one from four passes back.
+        example: withGate[withGate.length - 1]!.redirectGate!.example,
+        passes: withGate.length,
+        passes_measured: passes.length,
+      };
+    })(),
   };
 }
 

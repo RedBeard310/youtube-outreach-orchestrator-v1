@@ -16,6 +16,8 @@ import {
   collectRewalk,
   collectRewalkCause,
   collectPasses,
+  parseRedirectGate,
+  aggregateCollectPasses,
   parseCauseEntries,
   causeCondition,
   rollUpConditions,
@@ -1298,4 +1300,95 @@ test('firstTouchReadingText: a missing denominator is not 0%', () => {
   );
   // And a failed query is unknown, which is not the same as zero.
   assert.match(firstTouchReadingText(null), /unavailable this cycle .* not the same as zero/);
+});
+
+// --- The redirect gate's verdicts, which nothing read for a week (2026-11-29) --------
+//
+// `cross-domain redirect` led the lane's fault roll-up for three weeks (209 of 643
+// method errors on this cycle, 33%) and the roll-up cannot say what caused it: nine
+// collection methods start from ctx.website, so ONE refused hop on ONE lead prints a
+// fault under every one of them, and 37 hops arrived as ~209 faults. The gate named its
+// own verdicts on one collect-log line from 11-22 and no field read them, so sizing it
+// took a hand grep of four passes.
+
+// The real 2026-11-28T23:00Z pass, verbatim from logs/bloodhound-collect.log.
+const REAL_GATE_LINE =
+  '[bloodhound] Declared-redirect gate: 13 declared website(s) redirected off their own ' +
+  "domain, 1 followed as the creator's own, 3 refused as a redirector or link-in-bio " +
+  'host, 9 refused because the destination domain does not read like the creator\'s ' +
+  'name, 0 refused because the landed page does not name them. Each refusal costs that ' +
+  'lead all 9 website-first methods for the pass. Examples — domainLabel: ' +
+  'https://alnk.to/h6HmSw0 -> https://classic.avantlink.com/click.php?shortened_url_id=' +
+  'h6HmSw0 (channel "The Justaride Snowboard Channel ")';
+
+test('parseRedirectGate: reads the live line verdict by verdict', () => {
+  const g = parseRedirectGate(REAL_GATE_LINE)!;
+  assert.equal(g.seen, 13);
+  assert.equal(g.followed, 1);
+  assert.equal(g.hostScreen, 3);
+  assert.equal(g.domainLabel, 9);
+  assert.equal(g.pageEvidence, 0);
+  assert.equal(g.unreadableDestination, 0);
+  // The refusals account for the hops the gate did not follow, which is the check that
+  // says no clause was read into the wrong bucket.
+  assert.equal(g.hostScreen + g.domainLabel + g.pageEvidence + g.unreadableDestination,
+    g.seen - g.followed);
+  assert.match(g.example!, /^domainLabel: https:\/\/alnk\.to/);
+});
+
+test('parseRedirectGate: the optional clauses are optional', () => {
+  // The emitter appends `unreadableDestination` only when it is nonzero and the
+  // examples only when it has one. A rigid single pattern read neither line.
+  const bare =
+    '[bloodhound] Declared-redirect gate: 4 declared website(s) redirected off their own ' +
+    "domain, 0 followed as the creator's own, 1 refused as a redirector or link-in-bio " +
+    "host, 3 refused because the destination domain does not read like the creator's " +
+    'name, 0 refused because the landed page does not name them. Each refusal costs that ' +
+    'lead all 9 website-first methods for the pass.';
+  const g = parseRedirectGate(bare)!;
+  assert.equal(g.seen, 4);
+  assert.equal(g.domainLabel, 3);
+  assert.equal(g.unreadableDestination, 0);
+  assert.equal(g.example, null);
+  assert.equal(parseRedirectGate('[bloodhound] Methods found 1 point(s) on 1/1 leads'), null);
+});
+
+test('collectPasses: a pass carries its own gate verdicts, and absence is null', () => {
+  const pass = (n: number, gate: string | null) => [
+    `Collected 0 contact points from 30/30 leads.`,
+    `[bloodhound] Methods found ${n} point(s) on 30/30 leads; ${n} were already on file.`,
+    '[bloodhound] Method errors: 10 across 3 shape(s) — 5x 01-mailto: cross-domain redirect',
+    '[bloodhound] Method error causes: 10 across 2 cause(s), top 50% — 5x 01-mailto: ' +
+      'cross-domain redirect | 5x 02-subpages: cross-domain redirect',
+    ...(gate ? [gate] : []),
+  ].join('\n');
+  const passes = collectPasses([pass(1, REAL_GATE_LINE), pass(2, null)].join('\n'));
+  assert.equal(passes.length, 2);
+  assert.equal(passes[0]!.redirectGate!.domainLabel, 9);
+  // A pass that printed no line predates it OR had no hop at all. Both are unknown,
+  // and neither is a gate that refused nobody.
+  assert.equal(passes[1]!.redirectGate, null);
+});
+
+test('aggregateCollectPasses: sums the gate and says how many passes it saw', () => {
+  const pass = (gate: string | null) => [
+    'Collected 0 contact points from 30/30 leads.',
+    '[bloodhound] Methods found 1 point(s) on 30/30 leads; 1 were already on file.',
+    '[bloodhound] Method errors: 10 across 3 shape(s) — 5x 01-mailto: cross-domain redirect',
+    '[bloodhound] Method error causes: 10 across 2 cause(s), top 50% — 5x 01-mailto: ' +
+      'cross-domain redirect | 5x 02-subpages: cross-domain redirect',
+    ...(gate ? [gate] : []),
+  ].join('\n');
+  const agg = aggregateCollectPasses(
+    collectPasses([pass(REAL_GATE_LINE), pass(REAL_GATE_LINE), pass(null)].join('\n')),
+  )!;
+  assert.equal(agg.redirect_gate!.seen, 26);
+  assert.equal(agg.redirect_gate!.followed, 2);
+  assert.equal(agg.redirect_gate!.domainLabel, 18);
+  // A partial sum must say so rather than reading as the whole cycle, and it is never
+  // padded out with the pass that printed nothing.
+  assert.equal(agg.redirect_gate!.passes, 2);
+  assert.equal(agg.redirect_gate!.passes_measured, 3);
+  // No pass printed a line at all: unknown, not a cycle with no hops.
+  assert.equal(aggregateCollectPasses(collectPasses(pass(null)))!.redirect_gate, null);
 });
