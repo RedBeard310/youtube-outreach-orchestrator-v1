@@ -1,4 +1,4 @@
-import { apifyTickFacts, bulkRewriteShape, bandGateFacts, condenseInboxReason, condenseWriterSkip, notLiveReasonMoves, notLiveReasonTally, splitInboxReasons, fleetFacts, inboxGateFacts, apifyBatchFacts, apifyIdleCause, apifyLedgerLine, NO_PUSH_OUTCOME, normalizePushReason, offerFromBatchId, openRouterRunwayAlarm, OPENROUTER_RATE_MAX_AGE_H, siegeApprovedLeadIds, siegePlanLeadIds, siegePushOutcome, classifyKeyProbe, cyclePacificDay, costWindows, enrichmentChainFacts, enrichmentChainState, isSendingDay, perEnrichedLeadCost, PER_LEAD_SAMPLE_FLOOR, projectRecoveryBudget, MAX_MISSING_DEBRIEFS, missingDebriefs, NO_UNIT, pushRunVerdict, siegeRunAlarm, unitStartedAt, sendPlanHealth, siegePlanFacts, followupReserveRate, summarizeSendLines, isVerifiedOrBeyond, laneYield, priorAdvanceSource, priorSeedsAdvanced, priorSeedsWalked, reconcileAdvanced, sessionSeedsAdvanced, sessionStartMs, walkRateTrend } from './debrief-data.ts';
+import { apifyTickFacts, bulkRewriteShape, reviewStatusMoves, bandGateFacts, condenseInboxReason, condenseWriterSkip, notLiveReasonMoves, notLiveReasonTally, splitInboxReasons, fleetFacts, inboxGateFacts, apifyBatchFacts, apifyIdleCause, apifyLedgerLine, NO_PUSH_OUTCOME, normalizePushReason, offerFromBatchId, openRouterRunwayAlarm, OPENROUTER_RATE_MAX_AGE_H, siegeApprovedLeadIds, siegePlanLeadIds, siegePushOutcome, classifyKeyProbe, cyclePacificDay, costWindows, enrichmentChainFacts, enrichmentChainState, isSendingDay, perEnrichedLeadCost, PER_LEAD_SAMPLE_FLOOR, projectRecoveryBudget, MAX_MISSING_DEBRIEFS, missingDebriefs, NO_UNIT, pushRunVerdict, siegeRunAlarm, unitStartedAt, sendPlanHealth, siegePlanFacts, followupReserveRate, summarizeSendLines, isVerifiedOrBeyond, laneYield, priorAdvanceSource, priorSeedsAdvanced, priorSeedsWalked, reconcileAdvanced, sessionSeedsAdvanced, sessionStartMs, walkRateTrend } from './debrief-data.ts';
 import { lostCohort, replyLaneFacts } from './debrief-data.ts';
 import { aggregateCollectPasses, collectPasses } from '../../src/recovery/bloodhound-lane.ts';
 import { MAX_SHELF_STRANDED_IDS, recoveredTally, shelfTally, type ShelfRow } from '../../src/db.ts';
@@ -2532,6 +2532,51 @@ ok('a status the prior snapshot never listed is unknown, not zero',
 ok('3 to 9 clusters is a handful of statements, not a sweep',
   bulkRewriteShape([{ ...SWEEP_ROLL[0], clusters: 4 }], SWEEP_CLUSTERS, null, null)![0].shape,
   'few_statements');
+
+// reviewStatusMoves — where the 2026-11-29 floor sweep's 42 graduates actually went
+const POP_PREV = {
+  below_threshold: 129897, unreviewed: 8508, approved_hold: 7396, demo_niche_excluded: 5294,
+  needs_contact: 2872, approved: 1844, no_host_identified: 1343, rejected: 1063, D100: 6,
+};
+const POP_NOW = {
+  below_threshold: 129855, unreviewed: 8533, approved_hold: 7396, demo_niche_excluded: 5306,
+  needs_contact: 2876, approved: 1845, no_host_identified: 1343, rejected: 1063, D100: 6,
+};
+ok('a 42-lead graduation lands ONE person in approved, and says so',
+  reviewStatusMoves(POP_NOW, POP_PREV)!.moved,
+  [
+    { review_status: 'below_threshold', now: 129855, prev: 129897, change: -42 },
+    { review_status: 'unreviewed', now: 8533, prev: 8508, change: 25 },
+    { review_status: 'demo_niche_excluded', now: 5306, prev: 5294, change: 12 },
+    { review_status: 'needs_contact', now: 2876, prev: 2872, change: 4 },
+    { review_status: 'approved', now: 1845, prev: 1844, change: 1 },
+  ]);
+ok('a book whose total did not move is a reclassification, not supply',
+  (() => {
+    const m = reviewStatusMoves(POP_NOW, POP_PREV)!;
+    return [m.total_now, m.total_prev, m.total_change, m.reclassification_only, m.moved_complete];
+  })(),
+  [158223, 158223, 0, true, true]);
+ok('a status that held still is absent from the moves',
+  reviewStatusMoves(POP_NOW, POP_PREV)!.moved.some((m) => m.review_status === 'approved_hold'),
+  false);
+ok('no prior snapshot leaves every change unknown, never a flat book',
+  (() => {
+    const m = reviewStatusMoves(POP_NOW, null)!;
+    return [m.comparable, m.total_prev, m.total_change, m.moved, m.moved_complete];
+  })(),
+  [false, null, null, [], false]);
+ok('a status the prior snapshot never listed is unmeasured, not a move from zero',
+  (() => {
+    const m = reviewStatusMoves({ approved: 5, brand_new: 3 }, { approved: 5 })!;
+    return [m.moved, m.unmeasured, m.moved_complete, m.total_change];
+  })(),
+  [[], ['brand_new'], false, 3]);
+ok('a status that emptied out entirely still counts as a move',
+  reviewStatusMoves({ approved: 5 }, { approved: 5, scoring_failed: 7 })!.moved,
+  [{ review_status: 'scoring_failed', now: 0, prev: 7, change: -7 }]);
+ok('a failed population query is null, not an unmoved book',
+  reviewStatusMoves(null, POP_PREV), null);
 
 // shelfTally — the stamp is not an email. See countShelf() in src/db.ts for the 54 leads
 // stamped sent_to_smartlead on 2026-10-13 that no lane will ever write to.

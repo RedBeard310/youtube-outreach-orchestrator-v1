@@ -4343,6 +4343,107 @@ export function priorReviewStatusPopulation(
   } catch { return null; }
 }
 
+export type ReviewStatusMove = {
+  review_status: string;
+  now: number;
+  /** Null when the prior snapshot never listed this status: unknown, NOT zero. */
+  prev: number | null;
+  /** Null exactly when `prev` is. */
+  change: number | null;
+};
+
+export type ReviewStatusPopulationChange = {
+  /** False when there is no readable prior snapshot at all, and every change is null. */
+  comparable: boolean;
+  total_now: number;
+  total_prev: number | null;
+  /** 0 means not one lead entered or left the book, so every move below is a
+   *  reclassification of a lead we already had. */
+  total_change: number | null;
+  /** True when total_change is 0 and something still moved. */
+  reclassification_only: boolean;
+  /** Every status whose count moved, largest absolute move first. A status that did not
+   *  move is absent, so an empty array means the whole book held still. */
+  moved: ReviewStatusMove[];
+  /** Statuses present now that the prior snapshot never listed, so their move is unknown.
+   *  A nonzero count makes the moves below an incomplete account of the cycle. */
+  unmeasured: string[];
+  moved_complete: boolean;
+};
+
+/**
+ * WHERE A SWEEP'S GRADUATES WENT (2026-11-30).
+ *
+ * `bulk_rewrite` answers whether a bulk write moved anybody, off ONE status's population:
+ * 33,698 rows into `below_threshold` with that population down 42 is a re-stamp, which is
+ * the 10-19 lesson and is correct. What it cannot say is where the 42 that left went, and
+ * under the discovery pause that is the only question the cycle has — the weekly
+ * subscriber-floor sweep is the sole lane that can still produce a sendable person, and
+ * "42 graduated" is not a reading. It could be 42 approved leads or 42 niche exclusions.
+ *
+ * The populations needed to answer it were already in the file, twice: this snapshot's
+ * `review_status_population` and yesterday's, which `bulkRewriteShape` already reads. No
+ * field subtracted them across statuses, so three mornings running the answer took a hand
+ * query against two snapshots. On 2026-11-29 it was 25 to `unreviewed`, 12 to
+ * `demo_niche_excluded`, 4 to `needs_contact` and ONE to `approved`, against a book whose
+ * total did not move by a single lead.
+ *
+ * Two readings this makes free:
+ *
+ *   - `total_change` of 0 proves nothing was discovered and nothing was deleted, so every
+ *     move is a lead we already had being re-filed. That is the standing order working,
+ *     not a stalled lane.
+ *   - the statuses that GREW are the sweep's destinations, and the one that matters is
+ *     `approved`. A 42-lead graduation that lands one person in `approved` prices the
+ *     lane honestly; the count on its own reads five times better than it is.
+ *
+ * Same instrument against itself 24h apart, which is the 2026-10-18 `band_normal_prev`
+ * rule. A status the prior snapshot never listed reads null and lands in `unmeasured`
+ * rather than counting as a move from zero.
+ */
+export function reviewStatusMoves(
+  now: Record<string, number> | null,
+  prev: Record<string, number> | null,
+): ReviewStatusPopulationChange | null {
+  if (now === null) return null;
+  const totalNow = Object.values(now).reduce((a, b) => a + b, 0);
+  const totalPrev = prev === null ? null : Object.values(prev).reduce((a, b) => a + b, 0);
+  const totalChange = totalPrev === null ? null : totalNow - totalPrev;
+  const unmeasured: string[] = [];
+  const moved: ReviewStatusMove[] = [];
+  for (const [status, count] of Object.entries(now)) {
+    const before = prev === null ? null : prev[status] ?? null;
+    if (before === null) {
+      // A status with no baseline cannot be called a move. It is unknown, and it makes
+      // the account below incomplete, which is the honest thing to publish.
+      if (prev !== null) unmeasured.push(status);
+      continue;
+    }
+    if (count !== before) {
+      moved.push({ review_status: status, now: count, prev: before, change: count - before });
+    }
+  }
+  // A status that emptied out entirely is absent from `now` and still moved.
+  for (const [status, before] of Object.entries(prev ?? {})) {
+    if (!(status in now)) {
+      moved.push({ review_status: status, now: 0, prev: before, change: -before });
+    }
+  }
+  moved.sort((a, b) =>
+    Math.abs(b.change ?? 0) - Math.abs(a.change ?? 0)
+    || a.review_status.localeCompare(b.review_status));
+  return {
+    comparable: prev !== null,
+    total_now: totalNow,
+    total_prev: totalPrev,
+    total_change: totalChange,
+    reclassification_only: totalChange === 0 && moved.length > 0,
+    moved,
+    unmeasured: unmeasured.sort(),
+    moved_complete: prev !== null && unmeasured.length === 0,
+  };
+}
+
 export type BulkRewriteShape = BulkRewriteRoll & {
   /** How many of this status's clusters the capped list above actually printed. */
   clusters_reported: number;
@@ -6792,12 +6893,16 @@ async function main(): Promise<void> {
 
   // Whether this cycle's bulk rewrites were a sample, a sweep, or a real migration.
   // Pure arithmetic over the three reads above plus yesterday's snapshot.
+  const priorStatusPopulation = priorReviewStatusPopulation(pacificDate(new Date(sinceMs)));
   const bulkRewrite = bulkRewriteShape(
     bulkRollup,
     bulkWrites,
     statusPopulation,
-    priorReviewStatusPopulation(pacificDate(new Date(sinceMs))),
+    priorStatusPopulation,
   );
+  // Where a sweep's graduates went, and whether any lead entered or left the book at all.
+  // Pure arithmetic over the two populations bulkRewrite already reads.
+  const statusMoves = reviewStatusMoves(statusPopulation, priorStatusPopulation);
 
   const snapshot = {
     date,
@@ -6852,6 +6957,17 @@ async function main(): Promise<void> {
       // The baseline `moved` needs tomorrow. One GROUP BY, no filter. Null means the
       // query failed, which is not the same as an empty table.
       review_status_population: statusPopulation,
+      // READ THIS BEFORE READING A SWEEP'S GRADUATION AS SUPPLY (2026-11-30).
+      // `bulk_rewrite` says a bulk write re-stamped rather than moved anybody, off one
+      // status's own population. It cannot say where the leads that DID leave landed, and
+      // with discovery paused the weekly subscriber-floor sweep is the only lane that can
+      // still produce a sendable person. On 2026-11-29 it wrote 33,698 rows and 42 leads
+      // left `below_threshold`: 25 to `unreviewed`, 12 to `demo_niche_excluded`, 4 to
+      // `needs_contact` and ONE to `approved`. Both populations were already in this file
+      // and nothing subtracted them, so that took a hand query. `total_change` of 0 is the
+      // other free reading: not one lead entered or left the book, so every move is a
+      // re-filing of a lead we already had. See reviewStatusMoves().
+      review_status_population_change: statusMoves,
     },
     // Emails LOADED into a SmartLead campaign this cycle (see countSentBetween). Null
     // means the query failed, not that nothing was sent.
