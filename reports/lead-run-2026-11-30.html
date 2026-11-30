@@ -409,7 +409,7 @@
     </table>
   </div>
 
-  <h2>Fix shipped this cycle</h2>
+  <h2>Fixes shipped this cycle</h2>
 
   <div class="card accent-teal">
     <h3><code>youtube-outreach-orchestrator-v1</code> <code>b673ca6</code></h3>
@@ -440,9 +440,36 @@
       <b>Verified.</b> Seven new assertions, including the real 2026-11-29 populations reproducing
       25 / 12 / 4 / 1 off a &minus;42 move against a flat 158,223 book, a status that emptied out
       entirely still counting as a move, a missing prior snapshot leaving every change null rather
-      than a flat book, and a failed population query reading null. <b>453 tests green, typecheck
-      clean.</b> Nothing about the sweep, the floor or any status write changed, so no lead can be
+      than a flat book, and a failed population query reading null. <b>Typecheck clean.</b> Nothing about the sweep, the floor or any status write changed, so no lead can be
       filed differently tomorrow because of this.
+    </p>
+  </div>
+
+  <div class="card accent-teal" style="margin-top:14px">
+    <h3><code>youtube-outreach-orchestrator-v1</code> <code>960ce14</code></h3>
+    <p class="muted">A silent Apify lane now says whether fixing it would find any work.</p>
+    <p>
+      This is the correction in item 2 below, made durable.
+      <code>projection.binding_constraint</code> reads <code>lane_silent</code> when the lane
+      refused every tick before reaching the candidate question, which is the honest verdict on the
+      cycle and says nothing about the decision a reader has to make. It now reads
+      <b><code>lane_silent_over_dry_book</code></b> when the last ticks that <i>did</i> reach that
+      question had refused for want of candidates, with the same answer as a boolean in
+      <code>last_answer_dry</code>.
+    </p>
+    <p>
+      Both numbers were already in the block, in <code>candidate_dry_streak</code> and
+      <code>candidate_dry_since</code>, and the 11-15 note beside them already says to read them
+      next to the silence. The field a reader opens first could not combine them, which is the 10-29
+      rule (a shape with no branch of its own borrows the next one's name) landing in the Apify lane.
+      It is labelled history on purpose: <code>candidate_pool_dry</code> still answers for today, and
+      still reads null on a silent lane for the 11-15 reason.
+    </p>
+    <p>
+      <b>Verified.</b> <code>last_answer_dry</code> is null when the lane is not silent and null when
+      no streak could be read, because an unknown book must never read as a book with work in it.
+      Four new assertions on the four combinations. <b>457 tests green across both fixes, typecheck
+      clean.</b> The lane's behaviour is untouched; only the verdict moved.
     </p>
   </div>
 
@@ -494,8 +521,8 @@
     apart, no short hourly reading in the move span, and the moves reconcile to the band change
     exactly. The Sunday was read off the timer's own schedule, not assumed from a zero. The 08:20Z send
     was read out of the session's own console output, including both SmartLead 429s, and its timestamp
-    is 20 minutes past <code>cycle_end_iso</code>, so it is excluded from every figure above. The fix
-    was typechecked and run against the full 453-test suite.
+    is 20 minutes past <code>cycle_end_iso</code>, so it is excluded from every figure above. Both fixes
+    were typechecked and run against the full 457-test suite.
     <br><br>
     <b>Not established.</b> Why the tier queue still has no first touches to hand out, which is a
     send-path question nothing here can read. Whether the single <code>approved</code> graduate has a

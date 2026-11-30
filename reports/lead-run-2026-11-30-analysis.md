@@ -164,9 +164,9 @@ the redirect gate's 123. It is on the benign list on purpose, because it is the 
 way of saying this creator published no links, so it is excluded from the fault ranking and
 should not be chased.
 
-## Fix shipped this cycle
+## Fixes shipped this cycle
 
-**`youtube-outreach-orchestrator-v1` `b673ca6`: a sweep's graduation now names its destinations.**
+### 1. `youtube-outreach-orchestrator-v1` `b673ca6`: a sweep's graduation now names its destinations
 
 `parked.review_status_population_change` carries every `review_status` whose count moved against
 yesterday's snapshot, largest move first, plus the book's total. A status that held still is
@@ -192,8 +192,27 @@ publishes a number that reads better than the truth.
 **Verified.** Seven new assertions, including the real 2026-11-29 populations reproducing
 25/12/4/1 off a −42 move against a flat 158,223 book, a status that emptied out entirely still
 counting as a move, a missing prior snapshot leaving every change null rather than a flat book, and
-a failed population query reading null. 453 tests green, typecheck clean. Nothing about the sweep,
+a failed population query reading null. Typecheck clean. Nothing about the sweep,
 the floor or any status write changed, so no lead can be filed differently tomorrow because of this.
+
+### 2. `youtube-outreach-orchestrator-v1` `960ce14`: a silent Apify lane now says whether fixing it would find any work
+
+This is the correction in item 2 below, made durable. `projection.binding_constraint` reads
+`lane_silent` when the lane refused every tick before reaching the candidate question, which is
+the honest verdict on the cycle and says nothing about the decision a reader has to make. It now
+reads **`lane_silent_over_dry_book`** when the last ticks that *did* reach that question had
+refused for want of candidates, with the same answer as a boolean in `last_answer_dry`.
+
+Both numbers were already in the block, in `candidate_dry_streak` and `candidate_dry_since`, and
+the 11-15 note beside them already says to read them next to the silence. The field a reader opens
+first could not combine them, which is the 10-29 rule (a shape with no branch of its own borrows
+the next one's name) landing in the Apify lane. It is labelled history on purpose: `candidate_pool_dry`
+still answers for today, and still reads null on a silent lane for the 11-15 reason.
+
+`last_answer_dry` is null when the lane is not silent and null when no streak could be read, because
+an unknown book must never read as a book with work in it. Four new assertions on the four
+combinations. 457 tests green across both fixes, typecheck clean. The lane's behaviour is untouched; only the verdict
+moved.
 
 ## Everything else
 
@@ -259,7 +278,7 @@ the floor or any status write changed, so no lead can be filed differently tomor
 - The Sunday was read off `siege-plan.timer`'s own schedule, not assumed from a zero.
 - The 08:20Z send was read out of the session's own console output, including both SmartLead 429s,
   and its timestamp is 20 minutes past `cycle_end_iso`, so it is excluded from every figure above.
-- The fix was typechecked and run against the full 453-test suite in this repo.
+- Both fixes were typechecked and run against the full 457-test suite in this repo.
 
 **Not established.** Why the tier queue still has no first touches to hand out, which is a send-path
 question nothing here can read. Whether the single `approved` graduate has a verified address and can
