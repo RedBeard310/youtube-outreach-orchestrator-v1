@@ -1201,6 +1201,7 @@ ok('remaining allowance priced in leads and then in OpenRouter dollars',
     perLead: PER_LEAD_133, balanceUsd: 165.28,
   }),
   { channels_affordable: 882, binding_constraint: 'allowance', supply_bound: false,
+    last_answer_dry: null,
     recovered_per_channel: 0.61, projected_leads: 538,
     openrouter_usd_per_enriched_lead: 0.1468, per_lead_window_days: 1,
     per_lead_sample_leads: 133, per_lead_sample_spend_usd: 19.5239,
@@ -1285,6 +1286,40 @@ ok('a lane that did answer is unaffected by the new input',
     laneAnsweredInCycle: true,
   }); return [p.projected_leads, p.binding_constraint, p.supply_bound]; })(),
   [0, 'candidate_supply', true]);
+// 2026-11-30: the silent lane above, with the question a reader actually has. The token
+// has refused since 11-26, but the last 34 ticks that reached the candidate question had
+// all refused for want of candidates since 11-09, so a working token returns the lane to
+// a finished book. `lane_silent` beside $21.06 expiring that day read as money worth
+// spending and the 11-29 debrief recommended spending it.
+ok('a silent lane last seen on a dry book says so, and does not read as worth fixing',
+  (() => { const p = projectRecoveryBudget({
+    spendableUsd: 21.06, pricePerRun: 0.0702, recoveredInCycle: null, channelsInCycle: 0,
+    perLead: PER_LEAD_133, balanceUsd: 297.51, candidatePoolDry: true,
+    laneAnsweredInCycle: false, candidateDryStreak: 34,
+  }); return [p.binding_constraint, p.last_answer_dry, p.projected_leads, p.supply_bound]; })(),
+  // The leads stay unknown, not 0: nobody asked this cycle. Only the verdict moved.
+  ['lane_silent_over_dry_book', true, null, null]);
+ok('a silent lane last seen with work left keeps the plain verdict',
+  (() => { const p = projectRecoveryBudget({
+    spendableUsd: 21.06, pricePerRun: 0.0702, recoveredInCycle: null, channelsInCycle: 0,
+    perLead: PER_LEAD_133, balanceUsd: 297.51, candidatePoolDry: false,
+    laneAnsweredInCycle: false, candidateDryStreak: 0,
+  }); return [p.binding_constraint, p.last_answer_dry]; })(),
+  ['lane_silent', false]);
+ok('an unreadable streak is unknown, never a book with work in it',
+  (() => { const p = projectRecoveryBudget({
+    spendableUsd: 21.06, pricePerRun: 0.0702, recoveredInCycle: null, channelsInCycle: 0,
+    perLead: PER_LEAD_133, balanceUsd: 297.51, laneAnsweredInCycle: false,
+    candidateDryStreak: null,
+  }); return [p.binding_constraint, p.last_answer_dry]; })(),
+  ['lane_silent', null]);
+ok('a lane that is not silent answers about today, not about history',
+  (() => { const p = projectRecoveryBudget({
+    spendableUsd: 21.34, pricePerRun: 0.0702, recoveredInCycle: 286, channelsInCycle: 578,
+    perLead: PER_LEAD_133, balanceUsd: 17.96, candidatePoolDry: true,
+    laneAnsweredInCycle: true, candidateDryStreak: 34,
+  }); return [p.binding_constraint, p.last_answer_dry, p.supply_bound]; })(),
+  ['candidate_supply', null, true]);
 
 // apifyTickFacts — 2026-11-16. The 11-15 stamp closed the blind spot and inverted the
 // field that had sized it: a lane refusing hourly is never silent, so lane_silent_hours
