@@ -1255,8 +1255,34 @@ export function bandGateFacts(
       // describes, and the subtraction closes on every day instead of most of them. The
       // peak comes with it for the same reason: a peak that stopped at the boundary could
       // print BELOW the `band_normal` published beside it.
+      // AND THE SPAN STARTS AT band_prev_at EVEN WHEN THAT RUN IS OLDER THAN THE CYCLE
+      // (2026-12-01). The 11-08 fix above only moved the start when `band_prev_at` fell
+      // INSIDE the cycle window, and it usually does not: `_prev` picks the retained run
+      // closest to 24 hours back inside a 12-to-36-hour window, and the debrief's own
+      // window is exactly 24 hours, so the prior reading lands just BEFORE the cycle start
+      // about as often as just after. When it did, `movesAfter` went null, the walk fell
+      // back on `ms >= a`, and every move between `band_prev_at` and the cycle start went
+      // uncounted. That is the same two-different-spans fault the 11-08 and 11-09 notes
+      // above each closed one end of, left open at the start on roughly half of all days.
+      //
+      // Measured on 2026-11-30. `band_prev_at` was 11-29T18:05:09Z, about fourteen hours
+      // before the 11-30T08:00Z cycle start, and the 06:05:18Z run inside that gap moved
+      // `caseybrown@viewsgetclients.com` out of normal and into watch. It was the only
+      // mailbox to leave the clear band all day. The published figures were 0 to normal,
+      // 0 to watch, 1 to stop and 0 leaving normal, so the identity the 11-13 fix
+      // installed read 7 + 0 − 0 = 7 against a `band_normal` of 6, with
+      // `band_left_normal_unknown: 0` asserting that every mover had been placed. The one
+      // move it did see (to stop, at 15:05:23Z) was correctly credited to a mailbox
+      // already on watch, so the gate and the walk were both right and the window was
+      // wrong.
+      //
+      // The start is now `band_prev_at` whenever that run is readable and older than the
+      // span's end, which is what `band_normal_prev` means. `b` no longer bounds it,
+      // because the end is already `endMs` (the newest reading, per the 11-09 fix) and a
+      // prior reading at or past that end would leave an empty span rather than a wrong
+      // one. `band_gap_hours` already tells a reader how long the span really is.
       const prevMs = prev && typeof prev.at === 'string' ? Date.parse(prev.at) : NaN;
-      const movesAfter = Number.isFinite(prevMs) && prevMs >= a && prevMs < b ? prevMs : null;
+      const movesAfter = Number.isFinite(prevMs) ? prevMs : null;
       toNormal = 0; toWatch = 0; toStop = 0;
       leftNormal = 0; leftNormalUnknown = 0;
       shortInSpan = 0;
@@ -1282,13 +1308,18 @@ export function bandGateFacts(
         const n = Array.isArray(r.to_normal) ? r.to_normal.map(String) : [];
         const w = Array.isArray(r.to_watch) ? r.to_watch.map(String) : [];
         const st = Array.isArray(r.to_stop) ? r.to_stop.map(String) : [];
-        const counting = ms >= a;
-        if (counting) {
+        // Two spans, on purpose. The peak answers "how high did the fleet get today", so it
+        // stays inside the cycle. The moves answer "what happened since the reading
+        // `band_normal_prev` comes from", so they start at `band_prev_at`, which can sit
+        // before the cycle start (see the 2026-12-01 note above).
+        const inCycle = ms >= a;
+        const inMoveSpan = movesAfter === null ? ms >= a : ms > movesAfter;
+        if (inCycle || inMoveSpan) {
           const short = shortRuns.has(r.at);
           const nrm = num((r.counts && typeof r.counts === 'object' ? r.counts : {}).normal);
           // A partial inventory cannot set the day's high-water mark.
-          if (!short && nrm !== null && (peak === null || nrm > peak)) { peak = nrm; peakAt = r.at; }
-          if (movesAfter === null || ms > movesAfter) {
+          if (inCycle && !short && nrm !== null && (peak === null || nrm > peak)) { peak = nrm; peakAt = r.at; }
+          if (inMoveSpan) {
             if (short) {
               shortInSpan = (shortInSpan ?? 0) + 1;
               if (shortAt === null || r.at > shortAt) shortAt = r.at;
