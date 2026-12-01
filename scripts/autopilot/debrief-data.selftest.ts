@@ -1,4 +1,4 @@
-import { apifyTickFacts, bulkRewriteShape, reviewStatusMoves, bandGateFacts, condenseInboxReason, condenseWriterSkip, notLiveReasonMoves, notLiveReasonTally, splitInboxReasons, fleetFacts, inboxGateFacts, apifyBatchFacts, apifyIdleCause, apifyLedgerLine, NO_PUSH_OUTCOME, normalizePushReason, offerFromBatchId, openRouterRunwayAlarm, OPENROUTER_RATE_MAX_AGE_H, siegeApprovedLeadIds, siegePlanLeadIds, siegePushOutcome, classifyKeyProbe, cyclePacificDay, costWindows, enrichmentChainFacts, enrichmentChainState, isSendingDay, perEnrichedLeadCost, PER_LEAD_SAMPLE_FLOOR, projectRecoveryBudget, MAX_MISSING_DEBRIEFS, missingDebriefs, NO_UNIT, pushRunVerdict, siegeRunAlarm, unitStartedAt, sendPlanHealth, siegePlanFacts, followupReserveRate, summarizeSendLines, isVerifiedOrBeyond, laneYield, priorAdvanceSource, priorSeedsAdvanced, priorSeedsWalked, reconcileAdvanced, sessionSeedsAdvanced, sessionStartMs, walkRateTrend } from './debrief-data.ts';
+import { apifyTickFacts, bulkRewriteShape, reviewStatusMoves, bandGateFacts, condenseInboxReason, condenseWriterSkip, notLiveReasonMoves, notLiveReasonTally, splitInboxReasons, fleetFacts, inboxGateFacts, apifyBatchFacts, apifyIdleCause, apifyLedgerLine, apifyCycleExpired, NO_PUSH_OUTCOME, normalizePushReason, offerFromBatchId, openRouterRunwayAlarm, OPENROUTER_RATE_MAX_AGE_H, siegeApprovedLeadIds, siegePlanLeadIds, siegePushOutcome, classifyKeyProbe, cyclePacificDay, costWindows, enrichmentChainFacts, enrichmentChainState, isSendingDay, perEnrichedLeadCost, PER_LEAD_SAMPLE_FLOOR, projectRecoveryBudget, MAX_MISSING_DEBRIEFS, missingDebriefs, NO_UNIT, pushRunVerdict, siegeRunAlarm, unitStartedAt, sendPlanHealth, siegePlanFacts, followupReserveRate, summarizeSendLines, isVerifiedOrBeyond, laneYield, priorAdvanceSource, priorSeedsAdvanced, priorSeedsWalked, reconcileAdvanced, sessionSeedsAdvanced, sessionStartMs, walkRateTrend } from './debrief-data.ts';
 import { lostCohort, replyLaneFacts } from './debrief-data.ts';
 import { aggregateCollectPasses, collectPasses } from '../../src/recovery/bloodhound-lane.ts';
 import { MAX_SHELF_STRANDED_IDS, recoveredTally, shelfTally, type ShelfRow } from '../../src/db.ts';
@@ -1313,6 +1313,50 @@ ok('an unreadable streak is unknown, never a book with work in it',
     candidateDryStreak: null,
   }); return [p.binding_constraint, p.last_answer_dry]; })(),
   ['lane_silent', null]);
+// 2026-12-01: THE MONTH ROLLOVER. Apify's $100 is the UTC calendar month, so a ledger
+// line reading `cycle ends 2026-11-30` describes money that died at 2026-12-01T00:00Z.
+// This cycle ended eight hours past that with the newest run log still dated 11-12, and
+// the snapshot published $21.06 spendable and 300 channels affordable off a dead month —
+// the same $21.06 the 11-29 debrief had told Casey to spend before it lapsed.
+ok('an allowance cycle that closed inside the window is expired',
+  apifyCycleExpired('2026-11-30', '2026-12-01T08:00:00.000Z'), true);
+ok('an allowance cycle still open on the cycle end is not expired',
+  apifyCycleExpired('2026-11-30', '2026-11-30T08:00:00.000Z'), false);
+// The boundary itself: the money stops at 00:00Z on the day AFTER cycleEnds, not at 00:00Z on it.
+ok('the rollover instant counts as expired',
+  apifyCycleExpired('2026-11-30', '2026-12-01T00:00:00.000Z'), true);
+ok('one second before the rollover is still live',
+  apifyCycleExpired('2026-11-30', '2026-11-30T23:59:59.000Z'), false);
+ok('no ledger line is unknown, not a live allowance',
+  apifyCycleExpired(null, '2026-12-01T08:00:00.000Z'), null);
+ok('an unparseable cycle end is unknown, not a live allowance',
+  apifyCycleExpired('November', '2026-12-01T08:00:00.000Z'), null);
+ok('an unread allowance affords an unknown number of channels, never 0',
+  (() => { const p = projectRecoveryBudget({
+    spendableUsd: null, pricePerRun: 0.0702, recoveredInCycle: 286, channelsInCycle: 578,
+    perLead: PER_LEAD_133, balanceUsd: 297.48, candidatePoolDry: false,
+    laneAnsweredInCycle: true,
+  }); return [p.channels_affordable, p.projected_leads, p.binding_constraint,
+    p.openrouter_cost_of_projected_leads_usd, p.balance_covers_projected]; })(),
+  // allowance_unknown, NOT allowance_spent: nobody has counted this month's money.
+  [null, null, 'allowance_unknown', null, null]);
+// A dry book is still measured even when the allowance is not: the lane said so itself.
+ok('a dry book beats an unread allowance',
+  (() => { const p = projectRecoveryBudget({
+    spendableUsd: null, pricePerRun: 0.0702, recoveredInCycle: 286, channelsInCycle: 578,
+    perLead: PER_LEAD_133, balanceUsd: 297.48, candidatePoolDry: true,
+    laneAnsweredInCycle: true,
+  }); return [p.channels_affordable, p.projected_leads, p.binding_constraint]; })(),
+  [null, 0, 'candidate_supply']);
+// This cycle's real shape: silent lane, dry book behind it, and now an expired allowance
+// too. The verdict must stay the one that says fixing the lane buys no work.
+ok('an expired allowance does not displace the silent-over-dry-book verdict',
+  (() => { const p = projectRecoveryBudget({
+    spendableUsd: null, pricePerRun: 0.0702, recoveredInCycle: null, channelsInCycle: 0,
+    perLead: PER_LEAD_133, balanceUsd: 297.48, candidatePoolDry: true,
+    laneAnsweredInCycle: false, candidateDryStreak: 34,
+  }); return [p.channels_affordable, p.binding_constraint, p.last_answer_dry]; })(),
+  [null, 'lane_silent_over_dry_book', true]);
 ok('a lane that is not silent answers about today, not about history',
   (() => { const p = projectRecoveryBudget({
     spendableUsd: 21.34, pricePerRun: 0.0702, recoveredInCycle: 286, channelsInCycle: 578,
