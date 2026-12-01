@@ -2623,7 +2623,32 @@ export function sendPlanHealth(
       'in SmartLead with nothing watching it. 67 of the 72 owned mailboxes were in that ' +
       'state on 2026-11-23. The repair is in automator, which owns the send path and is ' +
       'not this repo\'s to edit. Both null, not 0, when the gate\'s roster or its ' +
-      'ownership ledger is missing.',
+      'ownership ledger is missing. ' +
+      'AND THE MOVE SPAN NOW REALLY STARTS AT band_prev_at, EVEN WHEN THAT RUN IS OLDER ' +
+      'THAN THE CYCLE (2026-12-01): the 11-08 fix moved the span\'s start to the prior ' +
+      'reading only when that reading fell INSIDE the cycle window, and it usually does ' +
+      'not. band_prev_at is the retained run closest to 24 hours back inside a ' +
+      '12-to-36-hour window and the cycle is itself 24 hours, so the prior reading lands ' +
+      'just BEFORE the cycle start about as often as just after; when it did, the walk ' +
+      'fell back on the cycle start and every move in the gap went uncounted. That is the ' +
+      '11-08 and 11-09 fault (the two ends of one span describing different hours) left ' +
+      'open at the START on roughly half of all days, and band_left_normal_unknown could ' +
+      'not catch it, because a move nobody counted needs no explanation. On 2026-11-30 ' +
+      'band_prev_at was 11-29T18:05:09Z, fourteen hours before the cycle start, and the ' +
+      '06:05:18Z run inside that gap moved the ONLY mailbox to leave the clear band all ' +
+      'day. The published figures were 0 to normal, 0 to watch, 1 to stop and 0 leaving ' +
+      'normal, so the identity read 7 + 0 - 0 = 7 against a band_normal of 6 while ' +
+      'band_left_normal_unknown read 0, asserting that every mover had been placed. The ' +
+      'one move it did see was correctly credited to a mailbox already on watch, so the ' +
+      'gate and the walk were both right and the window was wrong. The moves now span ' +
+      'band_prev_at to the newest reading inclusive, which is exactly what ' +
+      'band_normal_change describes, and band_gap_hours says how long that is. ' +
+      'band_peak_normal deliberately did NOT move with it: it answers how high the fleet ' +
+      'got TODAY, so a peak taken off the move span would print a pre-cycle 7 beside a ' +
+      'band_normal of 6 and read as a fleet that fell today. One consequence worth ' +
+      'knowing: band_short_readings can now name a short run that sits before the cycle ' +
+      'start and after band_prev_at, which is honest, because the move counts really do ' +
+      'span it.',
   };
 }
 

@@ -2446,18 +2446,75 @@ ok('a roster that halved is not a fleet that recovered, and says so on both chan
       b.band_normal_change, b.band_stop_change, b.band_delta_comparable, b.band_moves_comparable];
   })(),
   [28, 94, -66, false, -24, -40, false, false]);
-ok('and once the step-down sits outside the window, the roster sizes still carry it',
+ok('and once the step-down sits outside the cycle, the roster sizes still carry it',
   (() => {
-    // Nothing inside this span is short — the drop happened before it — so the 11-10
-    // guard reads clean and only band_roster_comparable can still name the fault. This
-    // is the shape that would otherwise go quiet on the SECOND morning and stay quiet.
+    // The drop happened before this cycle started, so it is band_roster_comparable that
+    // has to name the fault. This is the shape that would otherwise go quiet on the
+    // SECOND morning and stay quiet.
+    //
+    // band_short_readings reads 1 here since the 2026-12-01 span fix, and that is the
+    // honest answer rather than a regression: the move span starts at `band_prev_at`
+    // (11-22T08:05:15Z, the reading band_normal_prev comes from), so the 14:05:05Z
+    // step-down really is inside the span the move counts describe. Before that fix the
+    // span silently began at the cycle start and the guard read clean about a span it was
+    // not measuring. All three comparability fields still say no.
     const b = bandGateFacts(BAND_ROSTER_FELL, {
       sinceISO: '2026-11-23T00:00:00.000Z', untilISO: '2026-11-23T08:00:00.000Z',
     });
     return [b.band_short_readings, b.band_roster_comparable, b.band_delta_comparable,
       b.band_moves_comparable];
   })(),
-  [0, false, false, false]);
+  [1, false, false, false]);
+// The 2026-12-01 fault: the move span's START only moved to `band_prev_at` when that run
+// fell INSIDE the cycle window, and it usually does not. `_prev` picks the retained run
+// closest to 24 hours back and the cycle is itself 24 hours, so the prior reading lands
+// just before the cycle start about as often as just after. Every move in that gap went
+// uncounted, which is the 11-08 and 11-09 fault (two ends of one span disagreeing) left
+// open at the start on roughly half of all days.
+//
+// Numbers and shape are the real ones from 2026-11-30. `band_prev_at` was 11-29T18:05:09Z,
+// fourteen hours before the cycle start, and the 06:05:18Z run inside that gap moved the
+// only mailbox to leave the clear band all day. The published figures were 0 to watch and
+// 0 leaving normal, so the identity read 7 + 0 - 0 = 7 against a band_normal of 6, with
+// band_left_normal_unknown:0 asserting every mover had been placed.
+const BAND_PREV_BEFORE_CYCLE = {
+  generated_at: '2026-11-30T18:05:16Z',
+  owned: {},
+  mailboxes: {},
+  runs: [
+    // Behind everything, and the only line that places the mailbox stopped at 15:05Z.
+    { at: '2026-11-28T09:05:22Z', counts: { normal: 7, watch: 3, stop: 18 }, to_normal: [], to_watch: ['leads@x.com'], to_stop: [] },
+    { at: '2026-11-29T18:05:09Z', counts: { normal: 7, watch: 2, stop: 19 }, to_normal: [], to_watch: [], to_stop: [] },
+    // INSIDE THE GAP between the prior reading and the cycle start. Normal to watch.
+    { at: '2026-11-30T06:05:18Z', counts: { normal: 6, watch: 3, stop: 19 }, to_normal: [], to_watch: ['views@x.com'], to_stop: [] },
+    { at: '2026-11-30T08:05:30Z', counts: { normal: 6, watch: 3, stop: 19 }, to_normal: [], to_watch: [], to_stop: [] },
+    // Watch to stop: the watch band loses one, normal is untouched.
+    { at: '2026-11-30T15:05:23Z', counts: { normal: 6, watch: 2, stop: 20 }, to_normal: [], to_watch: [], to_stop: ['leads@x.com'] },
+    { at: '2026-11-30T18:05:16Z', counts: { normal: 6, watch: 2, stop: 20 }, to_normal: [], to_watch: [], to_stop: [] },
+  ],
+};
+const PREV_BEFORE_WINDOW = { sinceISO: '2026-11-30T08:00:00.000Z', untilISO: '2026-12-01T08:00:00.000Z' };
+ok('a move between the prior reading and the cycle start is counted, and the identity closes',
+  (() => {
+    const b = bandGateFacts(BAND_PREV_BEFORE_CYCLE, PREV_BEFORE_WINDOW);
+    const closes = (b.band_normal_prev ?? 0) + (b.band_moved_to_normal ?? 0)
+      - (b.band_left_normal ?? 0) === b.band_normal;
+    return [b.band_prev_at, b.band_normal_prev, b.band_normal, b.band_moved_to_normal,
+      b.band_moved_to_watch, b.band_moved_to_stop, b.band_left_normal,
+      b.band_left_normal_unknown, closes];
+  })(),
+  // The watch move in the gap is the one the old span dropped. The stop move came out of
+  // watch, so it charges nothing against the clear band (the 11-13 rule).
+  ['2026-11-29T18:05:09Z', 7, 6, 0, 1, 1, 1, 0, true]);
+ok('the peak still spans the cycle, not the move span',
+  (() => {
+    const b = bandGateFacts(BAND_PREV_BEFORE_CYCLE, PREV_BEFORE_WINDOW);
+    // The 7-clear readings all sit before the cycle start. A peak taken off the move span
+    // would print 7 beside a band_normal of 6 and read as a fleet that fell today.
+    return [b.band_peak_normal, b.band_peak_normal_at, b.band_short_readings,
+      b.band_moves_comparable];
+  })(),
+  [6, '2026-11-30T08:05:30Z', 0, true]);
 ok('a mailbox the gate owns and no longer bands is capacity it cannot give back',
   (() => {
     const b = bandGateFacts(BAND_ROSTER_FELL, ROSTER_WINDOW);
