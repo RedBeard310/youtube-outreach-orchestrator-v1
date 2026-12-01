@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lead Run Debrief 2026-11-30</title>
+<style>
+  :root {
+    --bg: #f4f6f8; --panel: #ffffff; --panel-2: #eef2f5; --ink: #16202a; --ink-soft: #4a5b69;
+    --line: #d8e0e6; --teal: #0d7d7d; --teal-soft: #0d7d7d22; --amber: #b8760a; --amber-soft: #b8760a1a;
+    --red: #b23b3b; --red-soft: #b23b3b18; --good: #1f8a5b; --shadow: 0 1px 2px #16202a0d, 0 8px 24px #16202a0a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e141a; --panel: #161f28; --panel-2: #1c2731; --ink: #e7edf2; --ink-soft: #9fb0bd;
+      --line: #263442; --teal: #3fc3c3; --teal-soft: #3fc3c31f; --amber: #e0a94a; --amber-soft: #e0a94a1c;
+      --red: #e07a7a; --red-soft: #e07a7a1c; --good: #55c48c; --shadow: 0 1px 2px #0006, 0 10px 30px #0004;
+    }
+  }
+  :root[data-theme="light"] {
+    --bg: #f4f6f8; --panel: #ffffff; --panel-2: #eef2f5; --ink: #16202a; --ink-soft: #4a5b69;
+    --line: #d8e0e6; --teal: #0d7d7d; --teal-soft: #0d7d7d22; --amber: #b8760a; --amber-soft: #b8760a1a;
+    --red: #b23b3b; --red-soft: #b23b3b18; --good: #1f8a5b; --shadow: 0 1px 2px #16202a0d, 0 8px 24px #16202a0a;
+  }
+  :root[data-theme="dark"] {
+    --bg: #0e141a; --panel: #161f28; --panel-2: #1c2731; --ink: #e7edf2; --ink-soft: #9fb0bd;
+    --line: #263442; --teal: #3fc3c3; --teal-soft: #3fc3c31f; --amber: #e0a94a; --amber-soft: #e0a94a1c;
+    --red: #e07a7a; --red-soft: #e07a7a1c; --good: #55c48c; --shadow: 0 1px 2px #0006, 0 10px 30px #0004;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 940px; margin: 0 auto; padding: 40px 22px 80px; }
+  .eyebrow { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); font-weight: 600; }
+  h1 { font-size: clamp(28px, 5vw, 40px); line-height: 1.12; margin: 10px 0 6px; text-wrap: balance; letter-spacing: -.02em; }
+  h2 { font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-soft); margin: 44px 0 16px; font-weight: 700; }
+  h3 { font-size: 18px; margin: 0 0 6px; letter-spacing: -.01em; }
+  p { margin: 0 0 14px; }
+  .lede { font-size: 18px; color: var(--ink-soft); max-width: 68ch; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--amber-soft); color: var(--amber); letter-spacing: .02em; }
+  .tag.red { background: var(--red-soft); color: var(--red); }
+  .tag.good { background: var(--teal-soft); color: var(--teal); }
+  .grid { display: grid; gap: 14px; }
+  .stats { grid-template-columns: repeat(4, 1fr); margin-top: 26px; }
+  @media (max-width: 720px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; box-shadow: var(--shadow); }
+  .stat .n { font-size: 30px; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .stat .l { font-size: 12.5px; color: var(--ink-soft); margin-top: 3px; }
+  .stat .s { font-size: 12px; margin-top: 8px; font-weight: 600; }
+  .up { color: var(--good); } .down { color: var(--red); } .warn { color: var(--amber); }
+  .accent-red { border-left: 3px solid var(--red); }
+  .accent-teal { border-left: 3px solid var(--teal); }
+  .accent-amber { border-left: 3px solid var(--amber); }
+
+  .strip { display: flex; align-items: flex-end; gap: 6px; height: 150px; padding: 14px 14px 10px; overflow-x: auto; }
+  .col { flex: 1 0 44px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; }
+  .bar { width: 100%; border-radius: 3px 3px 0 0; background: var(--teal); opacity: .9; }
+  .bar.zero { background: var(--line); height: 4px !important; }
+  .bar.bad { background: var(--amber); }
+  .col .cap { font-size: 11px; color: var(--ink-soft); margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .col .vn { font-size: 12px; font-weight: 700; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-soft); padding: 0 14px 14px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+
+  .q { border-radius: 14px; padding: 20px 22px; margin-bottom: 14px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
+  .q .ask { font-size: 17px; font-weight: 700; color: var(--ink); margin-bottom: 10px; display: flex; gap: 10px; align-items: baseline; }
+  .q .ask .qn { color: var(--red); font-weight: 800; flex: 0 0 auto; }
+  .q p { color: var(--ink-soft); }
+  .q b { color: var(--ink); }
+  .pill { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--ink); background: var(--panel-2); padding: 1px 7px; border-radius: 6px; border: 1px solid var(--line); white-space: nowrap; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; background: var(--panel-2); padding: 1px 5px; border-radius: 5px; border: 1px solid var(--line); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+  th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); }
+  td .num { font-variant-numeric: tabular-nums; font-weight: 650; }
+  tr.total td { background: var(--panel-2); font-weight: 700; }
+  .fix td:first-child { color: var(--good); font-weight: 650; }
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); margin-bottom: 14px; }
+  ol.recs { padding-left: 0; list-style: none; counter-reset: r; margin: 0; }
+  ol.recs li { counter-increment: r; position: relative; padding: 14px 16px 14px 52px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px; box-shadow: var(--shadow); }
+  ol.recs li::before { content: counter(r); position: absolute; left: 14px; top: 14px; width: 26px; height: 26px; border-radius: 8px; background: var(--teal-soft); color: var(--teal); font-weight: 800; font-size: 14px; display: grid; place-items: center; }
+  ol.recs b { color: var(--ink); }
+  .foot { margin-top: 46px; padding: 16px 18px; border-radius: 12px; background: var(--amber-soft); border: 1px solid var(--line); font-size: 14px; color: var(--ink-soft); }
+  .foot b { color: var(--ink); }
+  .muted { color: var(--ink-soft); font-size: 13.5px; }
+  pre { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 14px; overflow-x: auto; font-size: 13px; line-height: 1.5; margin: 0 0 14px; }
+</style>
+
+
+<div class="wrap">
+
+  <div class="eyebrow">Lead Run Debrief &middot; YouTube outreach</div>
+  <h1>2026-11-30: the push drove 49 people, emailed 27, and 20 of the 22 it lost had been refused before</h1>
+
+  <p class="lede">
+    A Monday, a real sending day, and the biggest slot loss of the month by share:
+    <b>22 of 49 people</b> ended the run with no email, <b>44.9%</b>. Only two of them were new
+    damage. The other <b>20 were people an earlier push had already refused</b>, five of them on a
+    ten-day run. The single largest cause is ten creators whose offer rotation has nothing left to
+    say to them, because their enemies bank holds no enemies. And of the 28 emails that did go out,
+    <b>one</b> reached somebody who had never heard from us.
+  </p>
+
+  <p>
+    <span class="tag red">22 of 49 lost, 44.9%</span>
+    <span class="tag red">20 of them refused before</span>
+    <span class="tag red">1 new person reached, 8 days running</span>
+    <span class="tag">10 lost to an empty enemies bank</span>
+    <span class="tag">Fleet 6 clear of 28</span>
+    <span class="tag good">2 fixes shipped</span>
+  </p>
+
+  <div class="grid stats">
+    <div class="card stat accent-red">
+      <div class="n">44.9%</div>
+      <div class="l">of the push lost its person</div>
+      <div class="s down">22 of 49, and 20 were repeats</div>
+    </div>
+    <div class="card stat accent-red">
+      <div class="n">1</div>
+      <div class="l">person reached for the first time</div>
+      <div class="s down">of 24 people emailed</div>
+    </div>
+    <div class="card stat accent-amber">
+      <div class="n">10</div>
+      <div class="l">lost to an empty enemies bank</div>
+      <div class="s warn">11 of 12 banks hold zero</div>
+    </div>
+    <div class="card stat accent-teal">
+      <div class="n">0</div>
+      <div class="l">fatal errors, no halt flag</div>
+      <div class="s up">$0 Anthropic, 3 cents OpenRouter</div>
+    </div>
+  </div>
+
+  <h2>The shape of the day</h2>
+
+  <div class="card">
+    <p>
+      Monday, so <code>siege-plan.timer</code> fired and there was a plan on disk, written at
+      <b>11:27Z</b>. It held <span class="pill">49</span> people against <span class="pill">49</span>
+      mailbox slots, which is the real ceiling: the warmup ramp would have allowed 870, but only
+      <b>six of 124 inboxes</b> were live. The push emailed <b>27</b>. Seven were refused by
+      SmartLead, four were drafts we declined to offer it, and thirteen never reached the push at
+      all. After the per-person join that is <b>27 emailed and 22 lost</b>.
+    </p>
+    <p>
+      <b>Read the share, not the count.</b> Across the last five sending cycles the published loss
+      counts have fallen almost every morning: 23, 18, 17, and now 22. As a share of what the push
+      was driving they read 24.7%, 20.0%, 68.0%, and <b>44.9%</b>. The plan size moves every day, so
+      the count on its own says nothing. What has not moved is who the losses are: <b>20 of the 22
+      were named by an earlier snapshot</b>, the day's own new damage was <b>two people</b>, and the
+      longest run any one of them has been lost is <b>ten consecutive sending days</b>. The split is
+      complete, so that is not a sampling artifact.
+    </p>
+    <p>
+      <b>The biggest single cause is a bank with nothing in it.</b> Ten people were lost to
+      "every offer that can run has already been made to them", and the offer that ran dry was
+      <code>love-your-channel-short</code> every time. It declined for one reason:
+      <b>no safe enemy in the bank</b>. Of the 12 leads it said that about, <b>11 hold a bank with
+      zero enemies found</b> and one holds two that the safety filter ruled out. Those are different
+      repairs. An empty bank is a research question, either re-mining the transcripts or no longer
+      planning that person. A bank that has enemies and a filter that refuses them is a question
+      about where the bar sits, and that one is yours.
+    </p>
+    <p>
+      <b>Three of the seven SmartLead refusals are people who unsubscribed.</b> SmartLead named
+      them outright in its reply, with addresses. Nothing in our registry knows that, so tomorrow's
+      plan will offer them again and SmartLead will refuse them again. They are part of the
+      twenty.
+    </p>
+    <p>
+      <b>The fleet lost one clear mailbox, and the published arithmetic did not close.</b> Six
+      clear, two on watch, 20 stopped, against seven, two and 19 the morning before, both readings
+      covering the same <b>28 mailboxes</b>. The gate's own move counts said nobody came back, one
+      mailbox went to stop and <b>nobody left the clear band</b>, which reads 7 + 0 &minus; 0 = 7
+      against a clear count of six. The identity those fields exist to satisfy failed, and the
+      field that is meant to flag an unplaced mover read zero, so the morning asserted that it had
+      accounted for everybody. It had not: the gate moved <b>two</b> mailboxes, and the snapshot
+      saw one. That is the second fix below. Three held mailboxes are healthy enough to lift
+      themselves, all on the recovery clock, and the closest now owes <b>17 hours</b> against the 26
+      it owed yesterday, so that one really is counting down. Underneath all of it, <b>67 of 85</b>
+      mailboxes the gate suspended in its own name have since dropped off the warmup list it reads,
+      so nothing can ever resume them.
+    </p>
+    <p>
+      <b>The book did not move by a single lead.</b> 158,223 leads on both mornings, with no
+      <code>review_status</code> count changing at all. Nothing was found, nothing was deleted,
+      nothing was re-filed. <b>Zero parked</b>, pool flat at 7,396.
+    </p>
+    <p>
+      <b>The recovery lane walked 600 leads and found nothing new.</b> Four passes, 2,305 findings,
+      and <b>2,301 of them were already on file</b>. Four new points, none of them an address. That
+      is lap 22 of a 1,763-lead book and the methods are working: website resolution failed on 2.0%
+      of the newest pass, the lane's own verdict is <code>resolution_ok</code>, and no Brave search
+      was refused. It is a picked-over book, not a broken lane, and against 93 points and 16
+      addresses over the prior week this is the first cycle it has come back empty.
+    </p>
+  </div>
+
+  <h2>Where the 22 lost people went</h2>
+
+  <div class="tablewrap">
+    <table>
+      <tr><th>Cause</th><th>People lost</th><th>Whose repair it is</th></tr>
+      <tr>
+        <td>Offer rotation exhausted: <code>love-your-channel-short</code> found no safe enemy in
+            the bank</td>
+        <td><span class="num">10</span></td>
+        <td>Research, or the enemy bar. 11 of the 12 banks hold zero enemies; one holds two that
+            were ruled out.</td>
+      </tr>
+      <tr>
+        <td>SmartLead refused the lead, naming it in <code>unsubscribed_leads</code></td>
+        <td><span class="num">3</span></td>
+        <td>The do-not-contact registry. These three will be refused every day until somebody
+            records them.</td>
+      </tr>
+      <tr>
+        <td>Other SmartLead refusals</td>
+        <td><span class="num">4</span></td>
+        <td>SmartLead's side. Bounces already on its file, mostly.</td>
+      </tr>
+      <tr>
+        <td>YouTube no longer has their channel</td>
+        <td><span class="num">2</span></td>
+        <td>Nobody's, and that is the point: these two can never be written to and keep being
+            planned.</td>
+      </tr>
+      <tr>
+        <td>No draft written: business owner, no clean job title exists</td>
+        <td><span class="num">1</span></td>
+        <td>The writing skill, or that person's rotation.</td>
+      </tr>
+      <tr>
+        <td>The log never mentioned them at all</td>
+        <td><span class="num">2</span></td>
+        <td>Unknown. Two people the push was handed and said nothing about.</td>
+      </tr>
+      <tr class="total">
+        <td>Total, by the push's own per-person join</td>
+        <td><span class="num">22 of 49</span></td>
+        <td>20 were lost on an earlier day as well. Two are new. One has now been lost on ten
+            consecutive sending days.</td>
+      </tr>
+    </table>
+  </div>
+
+  <h2>People reached for the first time ever, by Pacific day</h2>
+
+  <div class="card" style="padding:0">
+    <div class="strip">
+      <div class="col"><div class="vn">0</div><div class="bar zero"></div><div class="cap">11-23</div></div>
+      <div class="col"><div class="vn">0</div><div class="bar zero"></div><div class="cap">11-24</div></div>
+      <div class="col"><div class="vn">0</div><div class="bar zero"></div><div class="cap">11-25</div></div>
+      <div class="col"><div class="vn">0</div><div class="bar zero"></div><div class="cap">11-26</div></div>
+      <div class="col"><div class="vn">0</div><div class="bar zero"></div><div class="cap">11-27</div></div>
+      <div class="col"><div class="vn">0</div><div class="bar zero"></div><div class="cap">11-28</div></div>
+      <div class="col"><div class="vn">0</div><div class="bar zero"></div><div class="cap">11-29</div></div>
+      <div class="col"><div class="vn">1</div><div class="bar bad" style="height:12%"></div><div class="cap">11-30</div></div>
+    </div>
+    <div class="legend">
+      <span><span class="dot" style="background:var(--line)"></span>A day that reached nobody</span>
+      <span><span class="dot" style="background:var(--amber)"></span>One new person</span>
+      <span>11-28 and 11-29 are weekend days, when the sender does not run. The other six are
+        sending days.</span>
+    </div>
+  </div>
+
+  <p class="muted">
+    One person in eight days, and the one came off the shelf. The headline percentage beside it
+    reads <b>4.2% this cycle against 0% for the prior week</b>, which looks like a recovery and is
+    one person. Read the series instead: the slide that began on 11-10 is now three weeks long, and
+    <b>4,857 finished emails</b> sit addressed to people nobody has ever written to while
+    <b>1,949</b> ready people wait for a slot.
+  </p>
+
+  <h2>The three questions</h2>
+
+  <div class="q">
+    <div class="ask"><span class="qn">Q1</span><span>The push drove 49 people on a real sending day. Why did 22 of them get no email?</span></div>
+    <p>
+      <b>Because almost all of them were never going to.</b> Twenty of the 22 are people an earlier
+      push already refused, and the reasons they were refused do not expire on their own: two
+      creators have no channel left on YouTube, three unsubscribed and SmartLead says so by name,
+      and ten hold an enemies bank with nothing in it, so the one offer left in their rotation
+      cannot write them a first line. Planning them again tomorrow produces the same 22 refusals.
+      <b>The day's genuinely new damage was two people.</b>
+    </p>
+    <p>
+      That is worth sizing against the day, not against the month. <span class="pill">49</span>
+      slots existed, <span class="pill">20</span> of them went to people a push had already turned
+      away, and <span class="pill">1,949</span> ready people were waiting. The arithmetic is simple:
+      roughly <b>four in ten slots on the scarcest kind of day we have</b> were spent re-offering to
+      somebody the pipeline cannot send to. Stopping that is the largest single recoverable loss on
+      the board, and the gate that decides who gets planned lives in automator, which this repo
+      does not touch.
+    </p>
+  </div>
+
+  <div class="q">
+    <div class="ask"><span class="qn">Q2</span><span>28 emails went out. How many reached a new person?</span></div>
+    <p>
+      <b>One.</b> Of 24 distinct people emailed, 23 had heard from us before, and the single first
+      touch came off <code>approved_hold</code>. The seven days behind it are all zero, two of them
+      weekends and five of them sending days. Counting the days that have aged out of the window,
+      first contact has been at or near zero since <b>11-10</b>: 210, 31, 7, 3, 2, 0, 0, 1, then
+      seven more zeros and this one.
+    </p>
+    <p>
+      The cause has not changed and is not a fault in anything here. Siege fills slots by tier,
+      the top tier ran out of never-emailed people on 2026-10-13, and its re-offer queue takes
+      slots ahead of ready lower-tier people. With discovery paused since 2026-09-08 there is no
+      new supply arriving to break the tie, so the only lever is the ordering itself. Meanwhile
+      the shelf holds <b>4,857</b> finished, addressed emails to people who have never been
+      contacted, and 99.8% of the 7,396-lead pool is already enriched.
+    </p>
+  </div>
+
+  <div class="q">
+    <div class="ask"><span class="qn">Q3</span><span>Is anything actually broken?</span></div>
+    <p>
+      <b>Nothing in the pipeline. Two things in this snapshot, and both are fixed.</b> There were zero
+      fatal error signatures, no halt flag, and no Anthropic spend. The fleet comparison closes
+      against itself. The recovery lane re-walked a picked-over book with healthy methods. The
+      enrichment chain reads <code>idling_no_inflow</code> with its unit active and unrestarted
+      since 11-14, which is the correct state against a 99.8% bundled shelf. Fifty of the 66 YouTube
+      keys are still exhausted after the midnight reset, which was settled on 2026-09-16: the quota
+      on those projects was cut, and more keys do not answer it.
+    </p>
+    <p>
+      The first broken thing was the money figure in this file. <b>Apify's $100 allowance runs on the UTC
+      calendar month</b>, so the November allowance died at 2026-12-01T00:00Z, eight hours before
+      this cycle closed. The newest Apify run log is still dated <b>2026-11-12</b>, so the snapshot
+      published <code>$31.06 left</code>, <code>$21.06 spendable</code> and
+      <code>300 channels affordable</code> off an allowance that no longer exists. Two mornings ago
+      this debrief told you to spend that $21.06 before it lapsed. It lapsed, and the number did not
+      move, so a reader comparing the two mornings sees the same money twice with nothing saying one
+      of them is a ghost. Fixed below.
+    </p>
+    <p>
+      The second was the fleet move counts, and it is the more interesting one, because it has been
+      wrong on about half of all mornings since 2026-11-08 and nothing could see it. The gate moved
+      two mailboxes this cycle and the snapshot counted one. Both fixed, and both are measurement
+      rather than pipeline behaviour: no lead, credential, inbox or send was affected either way.
+    </p>
+  </div>
+
+  <h2>Everything else, in one place</h2>
+
+  <div class="tablewrap">
+    <table>
+      <tr><th>Thing</th><th>Reading</th><th>What it means</th></tr>
+      <tr>
+        <td>Sending</td>
+        <td><span class="num">28</span> emails</td>
+        <td>27 from the Monday push, 1 launched by this repo. 24 distinct people, 23 of them
+            repeats.</td>
+      </tr>
+      <tr>
+        <td>Push loss</td>
+        <td><span class="num">22</span> of 49</td>
+        <td>44.9%. 20 recurring, 2 new, longest streak 10 sending days. The split examined all 22,
+            so it is complete.</td>
+      </tr>
+      <tr>
+        <td>Fleet</td>
+        <td><span class="num">6</span> clear of 28 read</td>
+        <td>Down 1 on the same roster. Watch flat at 2, stopped 19 to 20, no returners, no short
+            hourly readings. Two real moves, of which the snapshot published one: see fix 2. Three
+            held mailboxes are healthy and the soonest owes 17h.</td>
+      </tr>
+      <tr>
+        <td>Live inboxes in the plan</td>
+        <td><span class="num">6</span> of 124</td>
+        <td>118 sat out. The most common reason is a missing warmup record (96 mailboxes), but only
+            21 carry it alone. 86 are suspended in SmartLead.</td>
+      </tr>
+      <tr>
+        <td>Stranded suspensions</td>
+        <td><span class="num">67</span> of 85</td>
+        <td>Ninth morning. The gate suspended them in its own name and they have since left the
+            warmup list it reads, so nothing can resume them. Repair lives in automator.</td>
+      </tr>
+      <tr>
+        <td>Waiting for a slot</td>
+        <td><span class="num">1,949</span> people</td>
+        <td>444 top tier, 728 strong, 777 other. All ready, none scheduled.</td>
+      </tr>
+      <tr>
+        <td>Parked</td>
+        <td><span class="num">0</span> leads</td>
+        <td>Pool flat at 7,396. The whole book held at 158,223 with no status count moving at
+            all.</td>
+      </tr>
+      <tr>
+        <td>Recovery lane</td>
+        <td><span class="num">0</span> addresses</td>
+        <td>Four passes, 600 leads, 2,301 of 2,305 findings already on file. Lap 22 of a 1,763
+            book. First empty cycle against 93 points and 16 addresses the prior week.</td>
+      </tr>
+      <tr>
+        <td>Shelf</td>
+        <td><span class="num">4,857</span> ready to write</td>
+        <td>7,384 of 7,396 bundled (99.8%). 2,526 people emailed. One lead has carried a sent stamp
+            with no email since 10-07, unchanged.</td>
+      </tr>
+      <tr>
+        <td>Enrichment</td>
+        <td><span class="num">0</span> batches</td>
+        <td><code>idling_no_inflow</code>, unit active and unrestarted since 11-14. Correct against
+            a 99.8% bundled shelf.</td>
+      </tr>
+      <tr>
+        <td>Apify email recovery</td>
+        <td><span class="num">455.6h</span> no work</td>
+        <td>About 19 days. The token has been refused on 54 straight ticks since 11-26, and the book
+            had already read dry on 34 ticks since 11-09. The November allowance expired during
+            this cycle and nothing has read December's.</td>
+      </tr>
+      <tr>
+        <td>Replies</td>
+        <td><span class="num">1</span> person, 0 yes</td>
+        <td>Classified <code>other</code>, not approved for auto-send, and the auto-sender has been
+            paused by order since 09-17 regardless. Zero classifier failures in 15 runs.</td>
+      </tr>
+      <tr>
+        <td>YouTube keys</td>
+        <td><span class="num">15</span> of 66 working</td>
+        <td>50 still exhausted after the midnight reset. Settled 09-16: the quota on those projects
+            was cut. Not an incident.</td>
+      </tr>
+      <tr>
+        <td>Spend</td>
+        <td><span class="num">$0</span> Anthropic</td>
+        <td>OpenRouter spent about 3 cents across the day against a $297.48 balance. Enriched leads
+            price at 16 cents each over the last 373.</td>
+      </tr>
+    </table>
+  </div>
+
+  <h2>Fixes shipped this cycle</h2>
+
+  <div class="card accent-teal">
+    <h3><code>youtube-outreach-orchestrator-v1</code> <code>2d23fc4</code></h3>
+    <p class="muted">A lapsed Apify allowance no longer reads as money to spend.</p>
+    <p>
+      <code>recovery_budget.apify.budget_cycle_expired</code> says whether the allowance cycle the
+      reading describes had already closed by the time the cycle ended. When it has,
+      <code>budget_left_usd</code> and <code>budget_cap_usd</code> stay, because they are a true
+      reading of a closed month and the history is worth keeping, while
+      <code>spendable_usd</code> goes <code>null</code>: the dead month has nothing left and nobody
+      has read the live one. The projection follows, so
+      <code>projection.channels_affordable</code> is now <code>null</code> rather than 0 and
+      <code>binding_constraint</code> reads <code>allowance_unknown</code> rather than
+      <code>allowance_spent</code>, because a verdict about money nobody counted is a guess wearing
+      a measurement's clothes.
+    </p>
+    <p>
+      <b>Why it survived four earlier rounds of fixing the fields next to it:</b> it fires on one
+      morning a month. This block already carried four separate corrections for the same shape, a
+      reading from before the cycle published as today's, and every one of them was about the
+      lane's behaviour rather than its money. The rollover makes the money wrong in both
+      directions at once. The dead month holds $0 and the live month holds $100, and the snapshot
+      was quoting $31.06.
+    </p>
+    <p>
+      On today's real numbers the function returns <code>expired = true</code>,
+      <code>spendable_usd = null</code> and <code>channels_affordable = null</code>, and the
+      verdict stays <code>lane_silent_over_dry_book</code>, which is the one that matters: fixing
+      the Apify token still buys no work, because the candidate book ran out on 11-09, seventeen
+      days before the credential broke. Nine tests were added, including both sides of the
+      rollover instant, an unreadable cycle date, and a check that a dry book still beats an
+      unknown allowance.
+    </p>
+  </div>
+
+  <div class="card accent-teal">
+    <h3><code>youtube-outreach-orchestrator-v1</code> <code>a22928e</code></h3>
+    <p class="muted">A fleet move between the prior band reading and the cycle start is no longer dropped.</p>
+    <p>
+      The fleet's move counts answer "what has the gate done since the reading
+      <code>band_normal_prev</code> comes from". A fix on 2026-11-08 moved the start of that span
+      to the prior reading so the two numbers a reader subtracts would describe the same hours. It
+      only moved the start when that prior reading fell <b>inside</b> the cycle window, and it
+      usually does not: the prior reading is the retained hourly run closest to 24 hours back, and
+      the cycle is itself 24 hours, so it lands just before the cycle start about as often as just
+      after. On every one of those days the walk quietly fell back to the cycle start and any move
+      in the gap went uncounted.
+    </p>
+    <p>
+      <b>That is what happened yesterday.</b> The prior reading was 11-29T18:05:09Z, fourteen hours
+      before the cycle began, and the 06:05:18Z run inside that gap moved
+      <code>caseybrown@viewsgetclients.com</code> out of the clear band and onto watch. It was the
+      only mailbox to leave the clear band all day. The one move the snapshot did see, a mailbox
+      stopped at 15:05Z, was correctly credited to a mailbox already on watch, so the gate was
+      right and the walk was right. The window was wrong.
+    </p>
+    <p>
+      The span now runs from the prior reading to the newest reading inclusive, so the identity
+      closes on today's real state file: <b>7 + 0 &minus; 1 = 6</b>, which is the clear count
+      published beside it. The high-water mark deliberately did not move with it, because it
+      answers how high the fleet got <i>today</i>: taken off the move span it would have reported a
+      pre-cycle 7 next to a clear count of 6 and read as a fleet that fell during the day. Two
+      tests were added against the real 2026-11-30 run history, one for the recovered move and one
+      pinning the peak to the cycle. One existing test moved with the fix and says why in place:
+      with the span corrected, a short roster reading that sits in the gap really is inside the
+      span the move counts describe, so the guard naming it is now honest rather than quiet.
+    </p>
+  </div>
+
+  <h2>What to do next</h2>
+
+  <ol class="recs">
+    <li>
+      <b>Stop planning the twenty people every push refuses.</b> This is the day's biggest number
+      and the most recoverable. Four in ten slots on a 49-slot day went to people an earlier push
+      had already turned away, five of them on a streak of five days or more and one at ten. Two
+      have no channel left on YouTube and three have unsubscribed, so no retry will ever work. The
+      planning gate is in automator, and the first cut is free: drop anybody whose last two pushes
+      both refused them.
+    </li>
+    <li>
+      <b>Deal with the empty enemies banks.</b> Ten of the 22 losses, and 11 of the 12 banks named
+      hold zero enemies. Two choices and they are different jobs: re-mine those transcripts
+      through the enrichment lane that is already running and idle, or stop planning creators whose
+      bank comes back empty. The twelfth lead is a separate question, a bank that has two enemies
+      and a safety filter that refused both, and where that bar sits is yours to decide.
+    </li>
+    <li>
+      <b>Record the three unsubscribes in the registry.</b> SmartLead named them with addresses.
+      Until somebody writes them down they will be planned, written, offered and refused every
+      sending day. A hand entry in <code>automator/config/dnc-manual.json</code> closes it.
+    </li>
+    <li>
+      <b>Point one day of slots at the shelf.</b> One new person in eight days against <b>4,857</b>
+      finished emails addressed to people nobody has contacted and 1,949 waiting for a slot. The
+      tier ordering that holds them is a setting in the send path, not in this repo. This is the
+      fourth morning in a row it has been on this list.
+    </li>
+    <li>
+      <b>Release the 67 stranded suspensions.</b> Ninth morning. They cannot resume themselves and
+      that is real capacity sitting idle while six mailboxes carry the whole send. The repair is in
+      automator.
+    </li>
+    <li>
+      <b>Apify is closed, not waiting.</b> The November allowance expired during this cycle, the
+      book was dry seventeen days before the token broke, and the snapshot now says so itself.
+      Nothing to spend and nothing to fix. December's allowance is unread, and it stays unread
+      until there are candidates to spend it on.
+    </li>
+    <li>
+      <b>Leave the recovery lane and enrichment alone.</b> An empty cycle on lap 22 with 99.8% of
+      findings already on file, healthy website resolution and no refused searches, against an idle
+      chain and a 99.8% bundled shelf. Neither is broken and neither has work.
+    </li>
+  </ol>
+
+  <div class="foot">
+    <b>Verified, not assumed.</b> The 22-person loss, its split and the recurring count all come
+    from the push's own per-person join, which reports <code>lost_split_complete: true</code> and
+    zero capped history days, so the recurring and new figures are exact rather than a lower
+    bound. The empty-bank split is read off the writer's own untouched verdict strings, 11 leads at
+    "0 found, all ruled out" and 1 at "2 found, all ruled out". The three unsubscribes are
+    SmartLead's own wording, with addresses, quoted in the refusal reasons. Monday was read off
+    <code>siege-plan.timer</code>'s schedule rather than inferred from a nonzero send. The fleet
+    comparison itself is sound, in that both readings cover the same 28 mailboxes 24 hours apart
+    with no short hourly reading in the span; what failed was the move count, and that was caught
+    by subtracting the published fields and finding 7 where the clear count said 6, then opening
+    the gate's own run history to find the missing mover. Both fixes were checked against the real
+    files before being written up, typecheck clean, and the full suite passes at
+    <b>468 tests</b>.
+    <br><br>
+    <b>Worth one look, in automator.</b> Six mailboxes sit out with the reason "on hold until at
+    least <b>2036-09-17</b>". A ten-year hold is either a sentinel for "never" or a year typed
+    wrong, and the plan carries that string untouched. It costs no slots today, because every one
+    of those six is blocked by something else as well.
+    <br><br>
+    <b>Not established.</b> Why two of the 22 losses left no line in the push log at all. Whether
+    the 11 empty enemies banks are empty because the transcripts were never mined or because those
+    creators genuinely attack nobody, which needs a per-lead look at the bundles and decides
+    whether recommendation 2 is a re-mine or a stop. Why the recovery lane's own half produced
+    nothing this cycle after 58 points the prior week, beyond the book being on lap 22.
+    <br><br>
+    <b>Untouched by design.</b> Discovery stayed off, per Casey's standing order of 2026-09-08. No
+    credential, no send-path behaviour, no collection or gate rule, no scoring floor and no lead
+    status was changed. Marking the two dead-channel leads unsendable was considered and rejected:
+    with 50 of 66 YouTube keys exhausted, a "no channel found" can be a quota artifact, and
+    retiring a live creator on that evidence is worse than losing two slots a day.
+  </div>
+
+</div>
