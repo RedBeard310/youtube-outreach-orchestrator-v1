@@ -1600,6 +1600,8 @@ export type SiegeUnitFacts = {
   unit_state: string | null;
   unit_last_result: string | null;
   unit_last_started: string | null;
+  timer_enabled: boolean | null;
+  timer_armed: boolean | null;
 };
 
 export const NO_UNIT: SiegeUnitFacts = {
@@ -1607,7 +1609,50 @@ export const NO_UNIT: SiegeUnitFacts = {
   unit_state: null,
   unit_last_result: null,
   unit_last_started: null,
+  timer_enabled: null,
+  timer_armed: null,
 };
+
+/** Is the send timer switched on, and is it armed to fire again? (2026-12-02)
+ *
+ *  WHY BOTH, AND WHY THEY ARE NOT `sending_day`. `sending_day` is read off the timer's
+ *  OnCalendar, and systemd keeps reporting that calendar for a timer nobody has enabled —
+ *  `UnitFileState=disabled`, `ActiveState=inactive`, `next_elapse=(null)`, and
+ *  `TimersCalendar={ OnCalendar=Mon..Fri *-*-* 06:15:00 America/New_York ; ... }` all at
+ *  once. So the schedule answers "is today a day this timer would run on" and cannot
+ *  answer "will it run at all", which is the question a planless weekday turns on.
+ *
+ *  `UnitFileState` is the switch a human threw and is the field that names a decision.
+ *  The next-elapse reading is the belt-and-braces one: an enabled timer that is somehow
+ *  not armed also cannot fire, and it costs nothing to notice. Either being false is
+ *  enough, because both mean no plan is coming.
+ *
+ *  `enabled-runtime` counts as enabled: it fires until the next boot, which is longer
+ *  than a cycle. `masked` and `linked` and anything else unknown read null rather than
+ *  false, because a state this reader has not heard of must not be turned into a claim
+ *  that Casey switched the send path off. */
+export function timerSwitch(unitFileState: string | undefined, timersCalendar: string | undefined): {
+  timer_enabled: boolean | null;
+  timer_armed: boolean | null;
+} {
+  const state = (unitFileState ?? '').trim();
+  const enabled = state === 'enabled' || state === 'enabled-runtime'
+    ? true
+    : state === 'disabled'
+      ? false
+      : null;
+  // `next_elapse=(null)` is systemd's own way of saying "never again from here".
+  const m = /next_elapse=([^;}]*)/.exec(timersCalendar ?? '');
+  const next = m?.[1]?.trim();
+  const armed = next === undefined
+    ? null
+    : next === '' || next === '(null)'
+      ? false
+      : Number.isFinite(new Date(next.replace(/^[A-Za-z]{3}\s+/, '')).getTime())
+        ? true
+        : null;
+  return { timer_enabled: enabled, timer_armed: armed };
+}
 
 // systemd's weekday order, Monday first, matching its own `Mon..Fri` syntax.
 const SYSTEMD_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
@@ -1982,10 +2027,36 @@ export function sendPlanHealth(
   // timer. Null stays generic — an unmeasured unit must never read as a crash, and a unit
   // that reported success and wrote no plan really is the timer's or the schedule's
   // question.
+  // THE TIMER SOMEBODY SWITCHED OFF (2026-12-02). Every name in this block so far
+  // describes a timer that SHOULD have fired, because `sending_day` is read off the
+  // OnCalendar and systemd keeps reporting that calendar for a timer nobody has enabled.
+  // So a send path a human deliberately turned off published the one name whose
+  // documented meaning is "a real sending day produced no plan at all and the timer is
+  // what to look at" — the 10-29 rule once more, and this time the borrowed name points
+  // at an action on the money path.
+  //
+  // On Saturday 2026-11-30 at 18:43:13Z Casey ran `sudo systemctl disable --now
+  // siege-plan.timer smartlead-bump.timer sender-timer-guard.timer
+  // smartlead-auto-reply.timer reply-facts.timer referral-followup.timer`, which is the
+  // whole outbound apparatus switched off in one command. Tuesday 2026-12-01 was the
+  // first weekday after it: no state/siege/2026-12-01 directory, zero emails, 4,858
+  // people ready to write to — and this field read `plan_missing_on_sending_day`, which
+  // sends a reader to re-enable a timer Casey had turned off two days earlier. An agent
+  // acting on that resumes sending against a standing human instruction, which is the
+  // one class of mistake this whole file is written to prevent.
+  //
+  // Ranked ABOVE `unit_died_before_plan` on purpose. A crash is worth fixing only if
+  // something will fire afterwards, and nothing will while the switch is off, so the
+  // switch is the binding constraint whatever else happened — `push_unit_result` still
+  // publishes the crash beside this name. Claimed only when positively measured: null
+  // (an unreadable or unfamiliar unit state) falls through to the old ladder, because an
+  // unknown switch must never read as a deliberate pause.
   else if (!facts.plan_found && unit.sending_day === true) {
-    binding = pushUnitResult !== null && pushUnitResult !== 'success'
-      ? 'unit_died_before_plan'
-      : 'plan_missing_on_sending_day';
+    binding = unit.timer_enabled === false || unit.timer_armed === false
+      ? 'send_timer_disabled'
+      : pushUnitResult !== null && pushUnitResult !== 'success'
+        ? 'unit_died_before_plan'
+        : 'plan_missing_on_sending_day';
   }
   else if (facts.email_paused === true) binding = 'email_paused';
   // A PLAN THAT PLANNED NOBODY (2026-10-29). Until now this fell through every branch
@@ -2152,7 +2223,30 @@ export function sendPlanHealth(
       'crash, and a unit that reported success and still wrote no plan is the timer\'s ' +
       'question after all. The repair is a leading "-" on that ExecStart, or a retry ' +
       'around the env read, and both live in automator, which owns the send path and is ' +
-      'not this repo\'s to edit. sending_day is read off the timer\'s ' +
+      'not this repo\'s to edit. ' +
+      'AND READ timer_enabled BEFORE ACTING ON ANY NAME IN THIS FIELD (2026-12-02): ' +
+      'every name above describes a timer that SHOULD have fired, and nothing here could ' +
+      'tell that apart from a timer somebody switched off. sending_day is read off the ' +
+      'OnCalendar and systemd keeps reporting that calendar for a disabled timer, so ' +
+      'UnitFileState=disabled, ActiveState=inactive, next_elapse=(null) and ' +
+      'OnCalendar=Mon..Fri all printed together — and the field a reader opens first said ' +
+      '"a real sending day produced no plan at all and the timer is what to look at". On ' +
+      'Saturday 2026-11-30 at 18:43:13Z Casey ran `sudo systemctl disable --now ' +
+      'siege-plan.timer smartlead-bump.timer sender-timer-guard.timer ' +
+      'smartlead-auto-reply.timer reply-facts.timer referral-followup.timer`, which is ' +
+      'the whole outbound apparatus switched off in one command; Tuesday 2026-12-01 was ' +
+      'the first weekday after it, and this field pointed at the timer on a day whose ' +
+      'zero was an instruction. Re-enabling it resumes email against a standing human ' +
+      'decision, which is the one repair no agent may make on its own. ' +
+      'send_timer_disabled is that shape and it OUTRANKS unit_died_before_plan, because a ' +
+      'crash is only worth fixing if something fires afterwards and nothing will while ' +
+      'the switch is off — push_unit_result still names the crash beside it. timer_armed ' +
+      'is the same question asked of next_elapse, which catches an enabled timer that ' +
+      'cannot fire anyway. Both are null, not false, on a state this reader does not know ' +
+      '(masked, linked, an unreadable systemctl), and the old ladder answers then, because ' +
+      'an unknown switch must never read as a deliberate pause. The same command stopped ' +
+      'the reply lane, so reply_lane\'s zeros this cycle have the same one cause. ' +
+      'sending_day is read off the timer\'s ' +
       'own OnCalendar, so it follows a schedule change. unit_state / unit_last_result / ' +
       'unit_last_started describe siege-plan.service\'s MOST RECENT run whenever it ' +
       'happened, which on a weekend is a weekday two days back — unlike ' +
@@ -3939,12 +4033,13 @@ function systemdStamp(raw: string | undefined): string | null {
  *  disagree about the same morning, which this file has already paid for twice. */
 export function siegeUnitFacts(pacificDay: string): SiegeUnitFacts {
   const svc = showUnit('siege-plan.service', ['Result', 'ActiveState', 'ExecMainStartTimestamp']);
-  const timer = showUnit('siege-plan.timer', ['TimersCalendar', 'LastTriggerUSec']);
+  const timer = showUnit('siege-plan.timer', ['TimersCalendar', 'LastTriggerUSec', 'UnitFileState']);
   return {
     sending_day: isSendingDay(timer.TimersCalendar ?? null, pacificDay),
     unit_state: svc.ActiveState || null,
     unit_last_result: svc.Result || null,
     unit_last_started: unitStartedAt(svc.ExecMainStartTimestamp, timer.LastTriggerUSec),
+    ...timerSwitch(timer.UnitFileState, timer.TimersCalendar),
   };
 }
 

@@ -1,4 +1,4 @@
-import { apifyTickFacts, bulkRewriteShape, reviewStatusMoves, bandGateFacts, condenseInboxReason, condenseWriterSkip, notLiveReasonMoves, notLiveReasonTally, splitInboxReasons, fleetFacts, inboxGateFacts, apifyBatchFacts, apifyIdleCause, apifyLedgerLine, apifyCycleExpired, NO_PUSH_OUTCOME, normalizePushReason, offerFromBatchId, openRouterRunwayAlarm, OPENROUTER_RATE_MAX_AGE_H, siegeApprovedLeadIds, siegePlanLeadIds, siegePushOutcome, classifyKeyProbe, cyclePacificDay, costWindows, enrichmentChainFacts, enrichmentChainState, isSendingDay, perEnrichedLeadCost, PER_LEAD_SAMPLE_FLOOR, projectRecoveryBudget, MAX_MISSING_DEBRIEFS, missingDebriefs, NO_UNIT, pushRunVerdict, siegeRunAlarm, unitStartedAt, sendPlanHealth, siegePlanFacts, followupReserveRate, summarizeSendLines, isVerifiedOrBeyond, laneYield, priorAdvanceSource, priorSeedsAdvanced, priorSeedsWalked, reconcileAdvanced, sessionSeedsAdvanced, sessionStartMs, walkRateTrend } from './debrief-data.ts';
+import { apifyTickFacts, bulkRewriteShape, reviewStatusMoves, bandGateFacts, condenseInboxReason, condenseWriterSkip, notLiveReasonMoves, notLiveReasonTally, splitInboxReasons, fleetFacts, inboxGateFacts, apifyBatchFacts, apifyIdleCause, apifyLedgerLine, apifyCycleExpired, NO_PUSH_OUTCOME, normalizePushReason, offerFromBatchId, openRouterRunwayAlarm, OPENROUTER_RATE_MAX_AGE_H, siegeApprovedLeadIds, siegePlanLeadIds, siegePushOutcome, classifyKeyProbe, cyclePacificDay, costWindows, enrichmentChainFacts, enrichmentChainState, isSendingDay, perEnrichedLeadCost, PER_LEAD_SAMPLE_FLOOR, projectRecoveryBudget, MAX_MISSING_DEBRIEFS, missingDebriefs, NO_UNIT, timerSwitch, pushRunVerdict, siegeRunAlarm, unitStartedAt, sendPlanHealth, siegePlanFacts, followupReserveRate, summarizeSendLines, isVerifiedOrBeyond, laneYield, priorAdvanceSource, priorSeedsAdvanced, priorSeedsWalked, reconcileAdvanced, sessionSeedsAdvanced, sessionStartMs, walkRateTrend } from './debrief-data.ts';
 import { lostCohort, replyLaneFacts } from './debrief-data.ts';
 import { aggregateCollectPasses, collectPasses } from '../../src/recovery/bloodhound-lane.ts';
 import { MAX_SHELF_STRANDED_IDS, recoveredTally, shelfTally, type ShelfRow } from '../../src/db.ts';
@@ -715,6 +715,63 @@ ok('a weekend cycle is never a crashed unit',
 // An unknown schedule stays unknown — the 10-29 rule, one branch over.
 ok('an unreadable timer schedule claims neither name',
   sendPlanHealth(siegePlanFacts(null), 0, 0, 'exit-code', NO_UNIT).binding_constraint, null);
+
+// --- the timer somebody switched off (2026-12-02) ---
+// Real shape: Casey disabled siege-plan.timer (with five other outbound timers) at
+// 2026-11-30T18:43:13Z. systemd kept answering OnCalendar=Mon..Fri for it, so Tuesday
+// 12-01 read sending_day:true, no plan, and `plan_missing_on_sending_day` — a field that
+// tells a reader to go look at a timer Casey had deliberately turned off.
+ok('a disabled send timer names the switch, not the timer\'s silence',
+  sendPlanHealth(siegePlanFacts(null), 0, 0, null,
+    { ...UNIT_1119, timer_enabled: false, timer_armed: false }).binding_constraint,
+  'send_timer_disabled');
+// Ranked above the crash: nothing fires after a fix while the switch is off.
+ok('the switch outranks a crash inside the cycle',
+  sendPlanHealth(siegePlanFacts(null), 0, 0, 'exit-code',
+    { ...UNIT_1119, timer_enabled: false, timer_armed: false }).binding_constraint,
+  'send_timer_disabled');
+// An enabled timer that is somehow not armed also cannot fire.
+ok('an enabled but unarmed timer is still the switch',
+  sendPlanHealth(siegePlanFacts(null), 0, 0, null,
+    { ...UNIT_1119, timer_enabled: true, timer_armed: false }).binding_constraint,
+  'send_timer_disabled');
+// A live timer leaves the old ladder exactly as it was.
+ok('a live timer still reads as the timer\'s question',
+  sendPlanHealth(siegePlanFacts(null), 0, 0, null,
+    { ...UNIT_1119, timer_enabled: true, timer_armed: true }).binding_constraint,
+  'plan_missing_on_sending_day');
+ok('a live timer still names a crash inside the cycle',
+  sendPlanHealth(siegePlanFacts(null), 0, 0, 'exit-code',
+    { ...UNIT_1119, timer_enabled: true, timer_armed: true }).binding_constraint,
+  'unit_died_before_plan');
+// An unknown switch must never read as a deliberate pause — the 10-29 rule again.
+ok('an unreadable switch falls through to the old ladder',
+  sendPlanHealth(siegePlanFacts(null), 0, 0, null, UNIT_1119).binding_constraint,
+  'plan_missing_on_sending_day');
+// A plan that exists is judged on the plan, whatever the switch says: this branch is
+// reached only when there is no plan on disk.
+ok('a disabled switch cannot rename a day that wrote a plan',
+  sendPlanHealth(siegePlanFacts(PLAN_29), 40, 0, 'success',
+    { ...UNIT_1119, timer_enabled: false, timer_armed: false }).binding_constraint
+    !== 'send_timer_disabled', true);
+
+// timerSwitch() reads the two systemd properties the calendar cannot answer for.
+ok('a disabled timer reads disabled and unarmed',
+  timerSwitch('disabled', '{ OnCalendar=Mon..Fri *-*-* 06:15:00 America/New_York ; next_elapse=(null) }'),
+  { timer_enabled: false, timer_armed: false });
+ok('an enabled armed timer reads both true',
+  timerSwitch('enabled', '{ OnCalendar=Mon..Fri *-*-* 06:15:00 America/New_York ; next_elapse=Wed 2026-12-02 06:15:00 PST }'),
+  { timer_enabled: true, timer_armed: true });
+// enabled-runtime fires until the next boot, which outlasts a cycle.
+ok('enabled-runtime counts as on',
+  timerSwitch('enabled-runtime', 'next_elapse=Wed 2026-12-02 06:15:00 PST').timer_enabled, true);
+// Anything this reader does not know is unknown, NOT a deliberate pause.
+ok('a masked timer claims neither',
+  timerSwitch('masked', '{ OnCalendar=daily ; next_elapse=(null) }').timer_enabled, null);
+ok('an unreadable systemctl claims neither',
+  timerSwitch(undefined, undefined), { timer_enabled: null, timer_armed: null });
+ok('a calendar line with no next_elapse field claims nothing about arming',
+  timerSwitch('enabled', '{ OnCalendar=daily }').timer_armed, null);
 // --- the push that was killed rather than finished (2026-10-01) ---
 // Real numbers: a 150-email plan, 135 reached SmartLead, none of them ours, and
 // siege-plan.service ended `timeout` after systemd SIGTERMed the push mid-batch.
@@ -1002,7 +1059,7 @@ ok('an unreadable schedule claims nothing', isSendingDay(null, '2026-10-03'), nu
 ok('an abbreviation we do not know claims nothing',
   isSendingDay('OnCalendar=Mon..Zzz 06:15:00', '2026-10-03'), null);
 
-const SAT = { sending_day: false, unit_state: 'failed', unit_last_result: 'timeout', unit_last_started: '2026-10-02T10:17:09.000Z' };
+const SAT = { sending_day: false, unit_state: 'failed', unit_last_result: 'timeout', unit_last_started: '2026-10-02T10:17:09.000Z', timer_enabled: true, timer_armed: true };
 ok('a weekend with no plan names the weekend, and carries the unit it last ran',
   (() => { const h = sendPlanHealth(siegePlanFacts(null), 0, 0, null, SAT);
     return [h.plan_found, h.sending_day, h.binding_constraint, h.push_unit_result, h.unit_last_result]; })(),
@@ -1017,7 +1074,8 @@ ok('a hand-driven batch does not excuse a missing plan',
   'plan_missing_on_sending_day');
 ok('an unknown schedule leaves the old answer alone',
   sendPlanHealth(siegePlanFacts(null), 4, 4, null,
-    { sending_day: null, unit_state: null, unit_last_result: null, unit_last_started: null },
+    { sending_day: null, unit_state: null, unit_last_result: null, unit_last_started: null,
+      timer_enabled: null, timer_armed: null },
   ).binding_constraint, null);
 ok('a plan that exists is judged on the plan, not the calendar',
   sendPlanHealth(siegePlanFacts(PLAN_1001), 135, 0, 'timeout', { ...SAT, sending_day: true })
