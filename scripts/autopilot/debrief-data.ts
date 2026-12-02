@@ -3855,6 +3855,32 @@ function readReplyLane(sinceISO: string, untilISO: string): ReplyLaneFacts {
   }
 }
 
+/** Is the reply lane's own timer switched on? (2026-12-02)
+ *
+ *  WHY. Every field above is counted out of the lane's log, so a lane that was never
+ *  started writes no lines and publishes the same `runs: 0` and the same zeros as a lane
+ *  that ran all cycle with nothing queued. That is the 2026-11-27 lesson from the
+ *  enrichment chain (silence cannot measure a lane that is quiet by design) in the one
+ *  block whose subject is money coming in.
+ *
+ *  It cost this block's own note its accuracy. The 2026-09-17 pause was a drop-in that
+ *  runs the lane in dry-run, and the note says so: "replies are still classified and
+ *  logged, nothing is sent". On 2026-11-30 at 18:43:13Z the TIMER went too, in the same
+ *  command that disabled the send path, so from 12-01 nothing is classified either and a
+ *  creator saying yes now reaches no instrument in this file at all. A disabled unit and
+ *  an idle one must not read alike here.
+ *
+ *  Two local `systemctl show` reads, no network. Null on anything unfamiliar, the same
+ *  rule timerSwitch() keeps. */
+function replyLaneUnit(): { unit_enabled: boolean | null; unit_state: string | null } {
+  const timer = showUnit('smartlead-auto-reply.timer', ['UnitFileState']);
+  const svc = showUnit('smartlead-auto-reply.service', ['ActiveState']);
+  return {
+    unit_enabled: timerSwitch(timer.UnitFileState, undefined).timer_enabled,
+    unit_state: svc.ActiveState || null,
+  };
+}
+
 // Health snapshot for the three sweep-based discovery methods (2026-08-09). None of
 // these show up in campaign.jsonl (that's the keyword engine only), so without this
 // a stalled daemon is invisible to the daily report — exactly how graph-sweep sat
@@ -7610,6 +7636,7 @@ async function main(): Promise<void> {
     // in this file at all.
     reply_lane: {
       ...readReplyLane(sinceISO, untilISO),
+      ...replyLaneUnit(),
       note:
         'The reply lane, read from automator/logs/smartlead-auto-reply.log (no network, no ' +
         'database, no LLM call). EVERY OTHER BLOCK IN THIS FILE MEASURES OUTBOUND, and a ' +
@@ -7656,6 +7683,22 @@ async function main(): Promise<void> {
         'reply and holds it even on a confident yes. Eleven since 2026-10-07, EIGHT of ' +
         'them simple-yes/high. Re-arming the sender does not fix those, and the repair is ' +
         'in automator, which owns the reply path and is not this repo\'s to edit. ' +
+        'AND READ unit_enabled BEFORE READING ANY ZERO HERE AS A QUIET LANE (2026-12-02): ' +
+        'every field above is counted out of this log, so a lane nobody started writes no ' +
+        'lines and publishes the same runs:0 and the same zeros as a lane that ran all ' +
+        'cycle with nothing queued — the 11-27 lesson from the enrichment chain in the one ' +
+        'block whose subject is money coming in. It has already cost the paragraph above ' +
+        'its accuracy. The 2026-09-17 pause is a drop-in that runs the lane in DRY-RUN, ' +
+        'which is why that paragraph says replies are still classified and logged; on ' +
+        '2026-11-30 at 18:43:13Z the TIMER went as well, in the same ' +
+        '`systemctl disable --now` that took siege-plan.timer and four others, so from ' +
+        '12-01 nothing is classified either and a creator saying yes reaches NO instrument ' +
+        'in this file. Treat that paragraph\'s "still classified" as true only while ' +
+        'unit_enabled is not false. unit_state is the service\'s own ActiveState, read off ' +
+        'local systemd like every other probe here. Both are null on a state this reader ' +
+        'does not know, which is unknown and NOT a running lane — and re-enabling either ' +
+        'unit is a decision for Casey, because the pause is his and the sender is on the ' +
+        'money path. ' +
         'Every field is null on an unreadable log, which is unknown and NOT a quiet lane.',
     },
     discovered_today: {
