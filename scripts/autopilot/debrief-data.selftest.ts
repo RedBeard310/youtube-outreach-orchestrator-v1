@@ -1,4 +1,4 @@
-import { apifyTickFacts, bulkRewriteShape, reviewStatusMoves, bandGateFacts, condenseInboxReason, condenseWriterSkip, notLiveReasonMoves, notLiveReasonTally, splitInboxReasons, fleetFacts, inboxGateFacts, apifyBatchFacts, apifyIdleCause, apifyLedgerLine, apifyCycleExpired, NO_PUSH_OUTCOME, normalizePushReason, offerFromBatchId, openRouterRunwayAlarm, OPENROUTER_RATE_MAX_AGE_H, siegeApprovedLeadIds, siegePlanLeadIds, siegePushOutcome, classifyKeyProbe, cyclePacificDay, costWindows, enrichmentChainFacts, enrichmentChainState, isSendingDay, perEnrichedLeadCost, PER_LEAD_SAMPLE_FLOOR, projectRecoveryBudget, MAX_MISSING_DEBRIEFS, missingDebriefs, NO_UNIT, timerSwitch, pushRunVerdict, siegeRunAlarm, unitStartedAt, sendPlanHealth, siegePlanFacts, followupReserveRate, summarizeSendLines, isVerifiedOrBeyond, laneYield, priorAdvanceSource, priorSeedsAdvanced, priorSeedsWalked, reconcileAdvanced, sessionSeedsAdvanced, sessionStartMs, walkRateTrend } from './debrief-data.ts';
+import { apifyTickFacts, bulkRewriteShape, reviewStatusMoves, bandGateFacts, bandGateIdle, condenseInboxReason, condenseWriterSkip, notLiveReasonMoves, notLiveReasonTally, splitInboxReasons, fleetFacts, inboxGateFacts, apifyBatchFacts, apifyIdleCause, apifyLedgerLine, apifyCycleExpired, NO_PUSH_OUTCOME, normalizePushReason, offerFromBatchId, openRouterRunwayAlarm, OPENROUTER_RATE_MAX_AGE_H, siegeApprovedLeadIds, siegePlanLeadIds, siegePushOutcome, classifyKeyProbe, cyclePacificDay, costWindows, enrichmentChainFacts, enrichmentChainState, isSendingDay, perEnrichedLeadCost, PER_LEAD_SAMPLE_FLOOR, projectRecoveryBudget, MAX_MISSING_DEBRIEFS, missingDebriefs, debriefOutageAlarm, NO_UNIT, timerSwitch, pushRunVerdict, siegeRunAlarm, unitStartedAt, sendPlanHealth, siegePlanFacts, followupReserveRate, summarizeSendLines, isVerifiedOrBeyond, laneYield, priorAdvanceSource, priorSeedsAdvanced, priorSeedsWalked, reconcileAdvanced, sessionSeedsAdvanced, sessionStartMs, walkRateTrend } from './debrief-data.ts';
 import { lostCohort, replyLaneFacts } from './debrief-data.ts';
 import { aggregateCollectPasses, collectPasses } from '../../src/recovery/bloodhound-lane.ts';
 import { MAX_SHELF_STRANDED_IDS, recoveredTally, shelfTally, type ShelfRow } from '../../src/db.ts';
@@ -183,6 +183,29 @@ ok('newest first', liveMissing.map((m) => m.date).join() ===
 ok('the list is capped so a backlog cannot crowd out the cycle',
   liveMissing.length <= MAX_MISSING_DEBRIEFS, true);
 console.log(`     (live: ${JSON.stringify(liveMissing.map((m) => m.date))})`);
+
+// debriefOutageAlarm (2026-12-12) — the same gap, said out loud by something that is still
+// alive when the debrief is not. The nine real flags of 2026-12-03 to 2026-12-11.
+const OUTAGE_FLAGS = Array.from({ length: 9 }, (_, i) => ({
+  date: `2026-12-${String(3 + i).padStart(2, '0')}`,
+  reason: 'the debrief agent returned an error: Failed to authenticate: OAuth session expired and could not be refreshed (exited 1)',
+}));
+ok('nine consecutive flags are one outage, counted and dated',
+  (() => {
+    const a = debriefOutageAlarm(OUTAGE_FLAGS, '2026-12-11');
+    return [a?.days, a?.oldest, a?.newest, a?.run_key];
+  })(),
+  [9, '2026-12-03', '2026-12-11', '2026-12-11:9']);
+ok('the newest flag must be today, so a recovered debrief goes quiet by itself',
+  debriefOutageAlarm(OUTAGE_FLAGS, '2026-12-12'), null);
+ok('one failed cycle is a flicker, not an outage',
+  debriefOutageAlarm([{ date: '2026-12-11', reason: 'x' }], '2026-12-11'), null);
+ok('a gap in the run ends the streak at the gap',
+  debriefOutageAlarm(
+    [{ date: '2026-12-11', reason: 'x' }, { date: '2026-12-10', reason: 'x' }, { date: '2026-12-08', reason: 'x' }],
+    '2026-12-11')?.days,
+  2);
+ok('no flags at all is nothing to report', debriefOutageAlarm([], '2026-12-11'), null);
 
 // summarizeSendLines (2026-09-25) — what this repo's OWN log knows about sending.
 const SINCE = '2026-09-24T07:00:00.000Z';
@@ -2627,6 +2650,73 @@ ok('a history with no run 12-36h back reports the baseline as not comparable',
     return [b.band_normal_prev, b.band_normal_change, b.band_gap_hours, b.band_delta_comparable];
   })(),
   [null, null, null, false]);
+
+// THE GATE'S LAST WORKING DAY, PUBLISHED AS TODAY'S FLEET (2026-12-12). The readings are
+// 2026-11-29 and 11-30, a clean 24 hours apart, so every comparable says yes — about two
+// days that both ended before this cycle began.
+const BAND_ELEVEN_DAYS_OLD = {
+  runs: [
+    { at: '2026-11-29T18:05:09Z', counts: { normal: 7, watch: 2, stop: 19 }, roster: 28 },
+    { at: '2026-11-30T18:05:16Z', counts: { normal: 6, watch: 2, stop: 20 }, roster: 28 },
+  ],
+};
+const STALE_WINDOW = { sinceISO: '2026-12-11T08:00:00.000Z', untilISO: '2026-12-12T08:00:00.000Z' };
+ok('a gate that produced no reading inside the cycle says so, and still says how old it is',
+  (() => {
+    const b = bandGateFacts(BAND_ELEVEN_DAYS_OLD, STALE_WINDOW);
+    return [b.band_normal, b.band_gate_stale, b.band_gate_age_hours, b.band_delta_comparable];
+  })(),
+  [6, true, 277.9, true]);
+ok('a reading inside the cycle is not stale, and its age is small',
+  (() => {
+    const b = bandGateFacts({ runs: [
+      { at: '2026-12-11T08:05:00Z', counts: { normal: 6, watch: 2, stop: 20 }, roster: 28 },
+      { at: '2026-12-12T08:05:00Z', counts: { normal: 6, watch: 2, stop: 20 }, roster: 28 },
+    ] }, STALE_WINDOW);
+    return [b.band_gate_stale, b.band_gate_age_hours];
+  })(),
+  [false, -0.1]);
+ok('no window leaves the age and the staleness unknown, not fresh',
+  (() => {
+    const b = bandGateFacts(BAND_ELEVEN_DAYS_OLD, null);
+    return [b.band_gate_stale, b.band_gate_age_hours];
+  })(),
+  [null, null]);
+
+// The gate's own words for why it judged nobody, and how long it has been saying them.
+const BAND_LOG_IDLE = [
+  '[2026-11-30T18:05:16Z] start [LIVE]',
+  '[2026-11-30T18:05:56Z] InboxKit: 28 warmup subscriptions, 28 of them SmartLead sending accounts',
+  '[2026-11-30T18:06:32Z] bands: 20 stop, 2 watch, 6 normal; changes: 0 to stop, 0 to watch, 0 back to normal',
+  '[2026-11-30T19:05:25Z] start [LIVE]',
+  '[2026-11-30T19:05:31Z] InboxKit returned no warmup subscriptions; nothing judged, nothing changed',
+  '[2026-11-30T20:05:21Z] start [LIVE]',
+  '[2026-11-30T20:05:34Z] InboxKit returned no warmup subscriptions; nothing judged, nothing changed',
+].join('\n');
+ok('an idle gate names its own cause and counts the run of it',
+  (() => {
+    const i = bandGateIdle(BAND_LOG_IDLE);
+    return [i.reason, i.runs];
+  })(),
+  ['InboxKit returned no warmup subscriptions; nothing judged, nothing changed', 2]);
+ok('a newest run that really judged the fleet is a working gate, not an idle one',
+  (() => {
+    const i = bandGateIdle(BAND_LOG_IDLE.split('\n').slice(0, 3).join('\n'));
+    return [i.reason, i.runs];
+  })(),
+  [null, null]);
+ok('a different newest answer breaks the streak rather than extending it',
+  (() => {
+    const i = bandGateIdle(`${BAND_LOG_IDLE}\n[2026-11-30T21:05:20Z] start [LIVE]\n[2026-11-30T21:05:29Z] SmartLead returned no sending accounts; nothing judged`);
+    return [i.reason, i.runs];
+  })(),
+  ['SmartLead returned no sending accounts; nothing judged', 1]);
+ok('an unreadable log is unknown, not a gate with fresh numbers',
+  (() => {
+    const i = bandGateIdle(null);
+    return [i.reason, i.runs];
+  })(),
+  [null, null]);
 
 // The 2026-10-16 fault itself: a delta across a 12-hour gap, on a plan written after the
 // push. The numbers are real.

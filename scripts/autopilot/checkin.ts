@@ -24,7 +24,7 @@ import { summarizeToday, pacificDate } from './burn-ledger.js';
 import { countByReviewStatus } from '../../src/db.ts';
 // One reader for Siege's unit, shared with the debrief — see siegeUnitFacts(). Importing
 // this module is inert: its collection pass only runs when it is argv[1].
-import { openRouterRunwayAlarm, siegeRunAlarm, siegeUnitFacts } from './debrief-data.ts';
+import { debriefOutageAlarm, openRouterRunwayAlarm, siegeRunAlarm, siegeUnitFacts } from './debrief-data.ts';
 import {
   collectBookDepth,
   collectPassAttribution,
@@ -1740,6 +1740,50 @@ async function main(): Promise<void> {
       console.log(`[checkin ${day}] OBSERVATION openrouter_runway_low — ${alarm.tier}, ${alarm.runway_days ?? '?'} day(s) of runway`);
     }
   } catch { /* an unreadable balance or snapshot must not be reported as a dry account */ }
+
+  // NINE MORNINGS OF HISTORY WENT MISSING AND NOTHING ALIVE SAID SO (2026-12-12).
+  //
+  // `debrief.sh` flags every failure of its own and appends an observation, and the only
+  // reader of either is the next debrief that works — the one process that cannot run when
+  // the failure is the agent's login. From 2026-12-03 to 2026-12-11 the debrief agent
+  // answered `Failed to authenticate: OAuth session expired and could not be refreshed` in
+  // about 200ms, nine cycles running, and nine cycles of the pipeline's written history are
+  // gone. This check-in was alive and healthy through all nine and had nothing to say,
+  // because nothing here looked at those flags.
+  //
+  // It is an OBSERVATION and deliberately NOT an anomaly: an expired OAuth session needs a
+  // human re-login on the VPS, no `claude -p` fix-agent can refresh one, and spending one on
+  // a dead login fails in the same 200ms. Free, filesystem only, no tokens.
+  try {
+    const flags: Array<{ date: string; reason: string | null }> = [];
+    for (const f of readdirSync(LOGS)) {
+      const m = /^autopilot-debrief-missing-(\d{4}-\d{2}-\d{2})\.flag$/.exec(f);
+      if (!m) continue;
+      let reason: string | null = null;
+      try {
+        reason = (readFileSync(join(LOGS, f), 'utf8').split('\n').find((l) => l.startsWith('Reason: ')) ?? '')
+          .replace(/^Reason: /, '').trim() || null;
+      } catch { /* a flag we cannot read is still a flag */ }
+      flags.push({ date: m[1]!, reason });
+    }
+    const outage = debriefOutageAlarm(flags, day);
+    // Once a day per streak length, so a standing outage speaks each morning it grows.
+    if (outage && !alreadyObserved('autopilot_debrief_outage', outage.run_key)) {
+      appendFileSync(OBSERVATIONS, JSON.stringify({
+        ts: new Date().toISOString(), kind: 'autopilot_debrief_outage',
+        run_key: outage.run_key, pass_key: outage.run_key,
+        days: outage.days, oldest: outage.oldest, newest: outage.newest,
+        reason: outage.reason, parked,
+        detail: `No debrief has been written for ${outage.days} consecutive cycle(s), ${outage.oldest} to ${outage.newest}. `
+          + `The newest run's own reason: ${outage.reason ?? 'unknown'}. `
+          + 'The grounded metrics for each of those cycles are still on disk, so a later run can write the reports from real '
+          + 'numbers. An expired OAuth session needs a human re-login on the VPS — nothing in the pipeline can refresh it, and '
+          + 'no Anthropic API key may be used instead. Not escalated to a fix-agent on purpose: it cannot fix a login.',
+        free: true,
+      }) + '\n');
+      console.log(`[checkin ${day}] OBSERVATION autopilot_debrief_outage — ${outage.days} cycle(s) with no debrief, newest reason: ${outage.reason ?? 'unknown'}`);
+    }
+  } catch { /* an unreadable log dir must not be reported as a healthy debrief */ }
 
   // Discovery is paused on Casey's instruction, so anything that only describes a
   // stopped lane is expected, not an anomaly. Everything else still escalates.

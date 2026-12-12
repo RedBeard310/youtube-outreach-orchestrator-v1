@@ -785,6 +785,43 @@ export type FleetFacts = {
   band_stop: number | null;
   /** Mailboxes the band gate holds suspended in its own name. */
   band_gate_owned: number | null;
+  /** HOW OLD THAT READING IS, AND WHETHER IT DESCRIBES THIS CYCLE AT ALL (2026-12-12).
+   *
+   *  Every `band_*` figure is read off the gate's newest retained run, and nothing here
+   *  asked when that run happened. The comparables beside them only ever answered whether
+   *  the two readings being subtracted describe the same fleet at a comparable hour, which
+   *  they can do perfectly while BOTH predate the cycle — so a gate that stopped producing
+   *  readings publishes its last working day, every morning, as today's fleet.
+   *
+   *  It did for eleven days. The gate's last real judgement was 2026-11-30T18:06:32Z; from
+   *  19:05:31Z that evening every one of 278 consecutive hourly runs answered `InboxKit
+   *  returned no warmup subscriptions; nothing judged, nothing changed` and exited 1. The
+   *  timer fires fine, so `systemctl list-timers` looks healthy, and this block kept
+   *  printing 6 clear of a 28-mailbox roster with `band_roster_comparable: true` and
+   *  `band_delta_comparable: true` beside it — truthfully, about 2026-11-29 and 11-30. The
+   *  2026-12-02 debrief published those numbers as "the fleet this cycle" and so would
+   *  every later one.
+   *
+   *  `band_gate_age_hours` is the age of `band_gate_run_at` at the cycle end, and
+   *  `band_gate_stale` is whether the gate produced NO reading inside the cycle at all.
+   *  READ band_gate_stale BEFORE EVERY BAND FIGURE: when it is true, each one is a true
+   *  reading of an older day and none of them is this cycle's fleet. The comparables are
+   *  deliberately left alone, because the subtraction really is sound; what was missing was
+   *  the date it is sound about.
+   *
+   *  `band_gate_idle_reason` is the gate's own newest answer when its newest run judged
+   *  nobody, and `band_gate_idle_runs` is how many consecutive runs have given it. That is
+   *  the 2026-11-29 lesson: staleness is the symptom, and a reader who only has the symptom
+   *  goes and restarts a timer that is already firing. The cause named here (InboxKit
+   *  returning an empty warmup list) is InboxKit's and automator's, not this repo's.
+   *
+   *  Both ages are null without a window or an unreadable run stamp, and both idle fields
+   *  are null when the gate's log cannot be read — unknown, and NOT a gate with fresh
+   *  numbers. */
+  band_gate_age_hours: number | null;
+  band_gate_stale: boolean | null;
+  band_gate_idle_reason: string | null;
+  band_gate_idle_runs: number | null;
   /** The band gate's OWN day-over-day move, read from its own retained run history
    *  (2026-10-18). Needed because on a non-sending day there is no plan, so `band_normal`
    *  is the only live fleet number — and the only prior number beside it was
@@ -964,6 +1001,10 @@ const NO_FLEET: FleetFacts = {
   band_watch: null,
   band_stop: null,
   band_gate_owned: null,
+  band_gate_age_hours: null,
+  band_gate_stale: null,
+  band_gate_idle_reason: null,
+  band_gate_idle_runs: null,
   band_prev_at: null,
   band_normal_prev: null,
   band_watch_prev: null,
@@ -1072,6 +1113,46 @@ export function inboxGateFacts(raw: unknown, adopted: Record<string, string[]> =
   };
 }
 
+/** WHY THE BAND GATE PRODUCED NO READING, IN ITS OWN WORDS (2026-12-12).
+ *
+ *  `band_gate_stale` says the gate has stopped producing readings and cannot say why, and
+ *  a reader holding only that goes to look at a timer that is firing perfectly well. The
+ *  gate says why on every one of those runs, in its own log, in plain words.
+ *
+ *  A run is one `start [LIVE]` line and everything under it, and a run that judged the
+ *  fleet ends in a `bands: ...` summary. A run with no such summary judged nobody, and its
+ *  first line after the start is the reason. `runs` is how many consecutive runs ending at
+ *  the newest gave that same answer, which is what separates one flaky hour from a dead
+ *  instrument: on 2026-12-12 it was 278 runs of `InboxKit returned no warmup subscriptions`
+ *  reaching back to 2026-11-30T19:05:31Z.
+ *
+ *  Pure, so the selftest can feed it a log. Both fields are null for a log this cannot
+ *  read and for a newest run that DID judge the fleet, which is a working gate. */
+export function bandGateIdle(log: string | null): { reason: string | null; runs: number | null } {
+  if (!log || typeof log !== 'string') return { reason: null, runs: null };
+  const lines = log.split('\n').map((l) => l.trim()).filter(Boolean);
+  // Oldest first in the file, so build the runs in order and read from the end.
+  const runs: string[][] = [];
+  for (const line of lines) {
+    const body = line.replace(/^\[[^\]]*\]\s*/, '');
+    if (/^start\b/.test(body)) runs.push([]);
+    else if (runs.length) runs[runs.length - 1]!.push(body);
+  }
+  if (!runs.length) return { reason: null, runs: null };
+  const judged = (r: string[]) => r.some((l) => /^bands:/.test(l));
+  const newest = runs[runs.length - 1]!;
+  // A newest run still in flight has no lines yet; that is not an idle verdict.
+  if (judged(newest) || newest.length === 0) return { reason: null, runs: null };
+  const reason = newest[0]!;
+  let streak = 0;
+  for (let i = runs.length - 1; i >= 0; i -= 1) {
+    const r = runs[i]!;
+    if (judged(r) || r.length === 0 || r[0] !== reason) break;
+    streak += 1;
+  }
+  return { reason: reason.slice(0, 160), runs: streak };
+}
+
 /** The band gate's own state file (automator/state/inbox-health.json). Pure, so the
  *  selftest can feed it one. It is another repo's file and another repo's shape, so every
  *  field is optional on the way in: a rename costs one null, never the block.
@@ -1082,6 +1163,7 @@ export function bandGateFacts(
   window: { sinceISO: string; untilISO: string } | null = null,
 ): Omit<Pick<FleetFacts,
   | 'band_gate_run_at' | 'band_normal' | 'band_watch' | 'band_stop' | 'band_gate_owned'
+  | 'band_gate_age_hours' | 'band_gate_stale'
   | 'band_prev_at' | 'band_normal_prev' | 'band_watch_prev' | 'band_stop_prev'
   | 'band_normal_change' | 'band_stop_change' | 'band_gap_hours' | 'band_delta_comparable'
   | 'band_roster' | 'band_roster_prev' | 'band_roster_change' | 'band_roster_comparable'
@@ -1097,6 +1179,7 @@ export function bandGateFacts(
   const blank = {
     band_gate_run_at: null, band_normal: null, band_watch: null,
     band_stop: null, band_gate_owned: null, reasons: {},
+    band_gate_age_hours: null, band_gate_stale: null,
     band_prev_at: null, band_normal_prev: null, band_watch_prev: null, band_stop_prev: null,
     band_normal_change: null, band_stop_change: null,
     band_roster: null, band_roster_prev: null, band_roster_change: null,
@@ -1150,6 +1233,10 @@ export function bandGateFacts(
   // hour-over-hour move dressed up as a day's. Only runs 12 to 36 hours back qualify —
   // the same window `delta_comparable` uses, so the two blocks cannot disagree.
   const lastMs = runAt ? Date.parse(runAt) : NaN;
+  // The cycle's own bounds, kept as nullable numbers so the age and staleness fields can
+  // be computed beside the newest reading rather than inside the move walk below.
+  const sinceMs = window && Number.isFinite(Date.parse(window.sinceISO)) ? Date.parse(window.sinceISO) : null;
+  const untilMs = window && Number.isFinite(Date.parse(window.untilISO)) ? Date.parse(window.untilISO) : null;
   let prev: Run | null = null;
   let prevGap: number | null = null;
   if (Number.isFinite(lastMs)) {
@@ -1439,6 +1526,15 @@ export function bandGateFacts(
     band_watch: watch,
     band_stop: stop,
     band_gate_owned: owned ? Object.keys(owned).length : null,
+    // How old the reading every band figure above comes from is, and whether the gate
+    // produced any reading inside this cycle at all. See the FleetFacts block: a gate that
+    // fires hourly and judges nobody republishes its last working day forever, and the
+    // comparables beside these fields cannot catch it because they are about two readings
+    // and not about today. Both null without a window or a readable stamp.
+    band_gate_age_hours: Number.isFinite(lastMs) && untilMs !== null
+      ? Number(((untilMs - lastMs) / 3_600_000).toFixed(1))
+      : null,
+    band_gate_stale: Number.isFinite(lastMs) && sinceMs !== null ? lastMs < sinceMs : null,
     band_prev_at: typeof prev?.at === 'string' ? prev.at : null,
     band_normal_prev: normalPrev,
     band_watch_prev: watchPrev,
@@ -1504,6 +1600,7 @@ export function fleetFacts(
   bandState: unknown = null,
   pushStartedAt: string | null = null,
   bandWindow: { sinceISO: string; untilISO: string } | null = null,
+  bandLog: string | null = null,
 ): FleetFacts {
   const livePrev = typeof prior?.live_inboxes === 'number' ? prior.live_inboxes : null;
   const capPrev = typeof prior?.mailbox_capacity === 'number' ? prior.mailbox_capacity : null;
@@ -1515,6 +1612,7 @@ export function fleetFacts(
   const planMs = plan.plan_generated_at ? Date.parse(plan.plan_generated_at) : NaN;
   const afterPush = Number.isFinite(pushMs) && Number.isFinite(planMs) ? planMs > pushMs : null;
   const band = bandGateFacts(bandState, bandWindow);
+  const bandIdle = bandGateIdle(bandLog);
   // Same window rule as every other delta here: 12 to 36 hours apart, and not taken
   // after the push. Computed once so the moves cannot disagree with delta_comparable.
   const comparable = gap === null ? null : (gap >= 12 && gap <= 36 && afterPush !== true);
@@ -1545,6 +1643,10 @@ export function fleetFacts(
     band_watch: band.band_watch,
     band_stop: band.band_stop,
     band_gate_owned: band.band_gate_owned,
+    band_gate_age_hours: band.band_gate_age_hours,
+    band_gate_stale: band.band_gate_stale,
+    band_gate_idle_reason: bandIdle.reason,
+    band_gate_idle_runs: bandIdle.runs,
     band_prev_at: band.band_prev_at,
     band_normal_prev: band.band_normal_prev,
     band_watch_prev: band.band_watch_prev,
@@ -2742,7 +2844,34 @@ export function sendPlanHealth(
       'band_normal of 6 and read as a fleet that fell today. One consequence worth ' +
       'knowing: band_short_readings can now name a short run that sits before the cycle ' +
       'start and after band_prev_at, which is honest, because the move counts really do ' +
-      'span it.',
+      'span it. ' +
+      'AND READ band_gate_stale BEFORE EVERY BAND FIGURE ABOVE (2026-12-12): all of them ' +
+      'are read off the gate\'s newest retained run and nothing here asked WHEN that run ' +
+      'happened. Every comparable beside them answers whether the two readings being ' +
+      'subtracted describe the same fleet at a comparable hour, which they can do ' +
+      'perfectly while BOTH predate the cycle, so a gate that stops producing readings ' +
+      'republishes its last working day as today\'s fleet every morning. It did for ' +
+      'eleven days. The gate\'s last real judgement was 2026-11-30T18:06:32Z, and from ' +
+      '19:05:31Z that evening all 278 consecutive hourly runs answered "InboxKit returned ' +
+      'no warmup subscriptions; nothing judged, nothing changed" and exited 1 — the timer ' +
+      'fires fine, so systemctl list-timers looks healthy, and this block kept printing 6 ' +
+      'clear of a 28-mailbox roster with band_roster_comparable:true and ' +
+      'band_delta_comparable:true beside it. The 12-02 debrief published those numbers as ' +
+      'this cycle\'s fleet in its own lane table. band_gate_age_hours is the age of ' +
+      'band_gate_run_at at the cycle end and band_gate_stale is whether the gate produced ' +
+      'NO reading inside the cycle at all; when it is true, every band figure is a true ' +
+      'reading of an older day and none of them is today. The comparables are left alone ' +
+      'on purpose, because the subtraction really is sound and what was missing is the ' +
+      'date it is sound about. band_gate_idle_reason is the gate\'s own newest answer when ' +
+      'its newest run judged nobody and band_gate_idle_runs is how many consecutive runs ' +
+      'have given it, which is the 11-29 lesson: staleness is the symptom, and a reader ' +
+      'holding only the symptom goes to restart a timer that is already firing. The cause ' +
+      'named there is InboxKit\'s empty warmup list, so the repair is in automator and ' +
+      'InboxKit and is not this repo\'s to make. One consequence: with no roster at all ' +
+      'the gate can no longer resume ANY suspension it owns, so band_owned_offline is a ' +
+      'floor while this is true. The ages are null without a window or a readable stamp ' +
+      'and the idle fields are null on an unreadable log or a newest run that really did ' +
+      'judge the fleet: unknown, and NOT a gate with fresh numbers.',
   };
 }
 
@@ -4724,6 +4853,19 @@ function readBandGateState(): unknown {
   } catch { return null; }
 }
 
+/** The band gate's own log, for the one question its state file cannot answer: a gate that
+ *  judges nobody writes no run into the state file at all, so the state goes quiet and the
+ *  reason stays in the log. Only the tail is read — the answer is always the newest run,
+ *  and the file grows forever. Filesystem only, and an unreadable log is a null. */
+function readBandGateLog(): string | null {
+  const f = join(AUTOMATOR_REPO, 'logs', 'inbox-health.log');
+  if (!existsSync(f)) return null;
+  try {
+    const text = readFileSync(f, 'utf8');
+    return text.length > 400_000 ? text.slice(-400_000) : text;
+  } catch { return null; }
+}
+
 // Last cycle's `seeds_advanced` per lane, read out of the debrief snapshot this script
 // wrote 24h ago. Returns an empty map when that file is missing or unreadable (first run
 // after a deploy, a skipped cycle) — an absent baseline reports nulls, never a false alarm.
@@ -5292,6 +5434,49 @@ export function missingDebriefs(today: string): Array<{ date: string; has_metric
     if (out.length >= MAX_MISSING_DEBRIEFS) break;
   }
   return out;
+}
+
+/** A DEBRIEF OUTAGE HAS TO BE AUDIBLE WHILE THE DEBRIEF IS THE THING THAT IS BROKEN
+ *  (2026-12-12).
+ *
+ *  `debrief.sh` flags each of its own failures to `logs/autopilot-debrief-missing-<date>.flag`
+ *  and appends an observation, and the ONLY reader of either is `missingDebriefs()` above —
+ *  which runs inside the next debrief that WORKS. So the whole warning chain is downstream
+ *  of the one process that cannot run when the failure is the agent's login.
+ *
+ *  From 2026-12-03 to 2026-12-11 the agent answered `Failed to authenticate: OAuth session
+ *  expired and could not be refreshed` in about 200ms, nine cycles in a row. Nine flags and
+ *  nine observations were written, nothing read any of them, and nine cycles of the
+ *  pipeline's written history are gone. The hourly check-in was alive the whole time, costs
+ *  nothing and spends no tokens on this: it is the only instrument that can say so the same
+ *  day, which is why this function lives here and is called from there.
+ *
+ *  Fires only when the newest flag is TODAY's, so a recovered debrief goes quiet by itself
+ *  rather than re-reporting a backlog nobody is going to write. Two consecutive days is the
+ *  bar: one is a flicker, two is an outage. `run_key` carries the streak length so a
+ *  standing outage says its piece once each morning it grows instead of every hour.
+ *
+ *  Pure. `flags` is whatever flag dates are on disk, in any order. Null means nothing to
+ *  report, never "the debrief is fine" — an unreadable log directory gives an empty list. */
+export function debriefOutageAlarm(
+  flags: Array<{ date: string; reason: string | null }>,
+  today: string,
+  minDays = 2,
+): { days: number; newest: string; oldest: string; reason: string | null; run_key: string } | null {
+  const byDate = new Map(flags.map((f) => [f.date, f.reason ?? null]));
+  if (!byDate.has(today)) return null;
+  const todayMs = Date.parse(`${today}T12:00:00Z`);
+  if (Number.isNaN(todayMs)) return null;
+  let days = 0;
+  let oldest = today;
+  for (let back = 0; ; back += 1) {
+    const d = new Date(todayMs - back * 86_400_000).toISOString().slice(0, 10);
+    if (!byDate.has(d)) break;
+    days += 1;
+    oldest = d;
+  }
+  if (days < minDays) return null;
+  return { days, newest: today, oldest, reason: byDate.get(today) ?? null, run_key: `${today}:${days}` };
 }
 
 const FATAL_PATTERNS: Array<[string, RegExp]> = [
@@ -7108,6 +7293,8 @@ async function main(): Promise<void> {
     sendPlan.push_unit_result !== null ? sendPlan.unit_last_started : null,
     // The band gate's own moves inside this cycle. Same window as everything else.
     { sinceISO, untilISO },
+    // And the gate's own words when it judged nobody, which its state file cannot hold.
+    readBandGateLog(),
   );
 
   // Supply-health — surface the persistent term-supply outage the finder can't self-heal.

@@ -124,10 +124,24 @@ fi
 HTML="$BRAIN/brain/lead-gen/runs/lead-run-$DATE.html"
 MISSING_FLAG="$REPO/logs/autopilot-debrief-missing-$DATE.flag"
 fail_reason=""
-if [ "$agent_rc" -ne 0 ]; then
-  fail_reason="the debrief agent exited $agent_rc (124 = hit the 1h timeout)"
+# THE AGENT'S OWN ERROR MESSAGE IS READ FIRST NOW (2026-12-12). The branch below that
+# pulls `result` out of the agent's JSON was written on 2026-09-20 for exactly the OAuth
+# failure described above, and it could never be reached: `claude -p` exits NONZERO when
+# it cannot authenticate, so the rc test always won and published
+# "the debrief agent exited 1 (124 = hit the 1h timeout)" instead. That parenthetical is a
+# hint about one rc and it reads, in the one line `missing_debriefs` shows the next reader,
+# as a diagnosis. It was wrong for NINE consecutive cycles: 2026-12-03 to 2026-12-11 each
+# returned `Failed to authenticate: OAuth session expired and could not be refreshed` in
+# about 200ms, nine cycles of history are gone, and every morning the record said the agent
+# had run for an hour and been killed. Those are opposite repairs — a human re-login versus
+# a slow agent — and the right one was sitting in the result JSON the whole time.
+#
+# So: a real timeout is rc 124 and nothing else claims that name; the agent's own words win
+# over any other rc; and an unexplained nonzero rc is reported as exactly that.
+if [ "$agent_rc" -eq 124 ]; then
+  fail_reason="the debrief agent hit the 1h timeout (killed, rc 124)"
 elif [ ! -s "$OUT" ]; then
-  fail_reason="the debrief agent wrote no result JSON at all"
+  fail_reason="the debrief agent wrote no result JSON at all (exited $agent_rc)"
 elif grep -q '"is_error":true' "$OUT" 2>/dev/null; then
   agent_err="$(python3 -c '
 import json, sys
@@ -136,7 +150,9 @@ try:
 except Exception as e:
     print(f"(unreadable result JSON: {e})")
 ' "$OUT" 2>/dev/null)"
-  fail_reason="the debrief agent returned an error: ${agent_err:-unknown}"
+  fail_reason="the debrief agent returned an error: ${agent_err:-unknown} (exited $agent_rc)"
+elif [ "$agent_rc" -ne 0 ]; then
+  fail_reason="the debrief agent exited $agent_rc with no error in its result JSON"
 fi
 # Belt and braces: an agent can report success and still not have written the
 # report (the 08-17/08-18 shape). Only trust the file, and only after the publish
