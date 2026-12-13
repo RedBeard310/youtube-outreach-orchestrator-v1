@@ -1,4 +1,4 @@
-import { apifyTickFacts, bulkRewriteShape, reviewStatusMoves, bandGateFacts, bandGateIdle, condenseInboxReason, condenseWriterSkip, notLiveReasonMoves, notLiveReasonTally, splitInboxReasons, fleetFacts, inboxGateFacts, apifyBatchFacts, apifyIdleCause, apifyLedgerLine, apifyCycleExpired, NO_PUSH_OUTCOME, normalizePushReason, offerFromBatchId, openRouterRunwayAlarm, OPENROUTER_RATE_MAX_AGE_H, siegeApprovedLeadIds, siegePlanLeadIds, siegePushOutcome, classifyKeyProbe, cyclePacificDay, costWindows, enrichmentChainFacts, enrichmentChainState, isSendingDay, perEnrichedLeadCost, PER_LEAD_SAMPLE_FLOOR, projectRecoveryBudget, MAX_MISSING_DEBRIEFS, missingDebriefs, debriefOutageAlarm, NO_UNIT, timerSwitch, pushRunVerdict, siegeRunAlarm, unitStartedAt, sendPlanHealth, siegePlanFacts, followupReserveRate, summarizeSendLines, isVerifiedOrBeyond, laneYield, priorAdvanceSource, priorSeedsAdvanced, priorSeedsWalked, reconcileAdvanced, sessionSeedsAdvanced, sessionStartMs, walkRateTrend } from './debrief-data.ts';
+import { apifyTickFacts, bulkRewriteShape, reviewStatusMoves, bandGateFacts, bandGateIdle, condenseInboxReason, condenseWriterSkip, notLiveReasonMoves, notLiveReasonTally, splitInboxReasons, fleetFacts, inboxGateFacts, apifyBatchFacts, apifyIdleCause, apifyLedgerLine, apifyCycleExpired, NO_PUSH_OUTCOME, normalizePushReason, offerFromBatchId, openRouterRunwayAlarm, OPENROUTER_RATE_MAX_AGE_H, siegeApprovedLeadIds, siegePlanLeadIds, siegePushOutcome, classifyKeyProbe, cyclePacificDay, costWindows, enrichmentChainFacts, enrichmentChainState, isSendingDay, perEnrichedLeadCost, PER_LEAD_SAMPLE_FLOOR, projectRecoveryBudget, MAX_MISSING_DEBRIEFS, missingDebriefs, agentReportedError, debriefOutageAlarm, NO_UNIT, timerSwitch, pushRunVerdict, siegeRunAlarm, unitStartedAt, sendPlanHealth, siegePlanFacts, followupReserveRate, summarizeSendLines, isVerifiedOrBeyond, laneYield, priorAdvanceSource, priorSeedsAdvanced, priorSeedsWalked, reconcileAdvanced, sessionSeedsAdvanced, sessionStartMs, walkRateTrend } from './debrief-data.ts';
 import { lostCohort, replyLaneFacts } from './debrief-data.ts';
 import { aggregateCollectPasses, collectPasses } from '../../src/recovery/bloodhound-lane.ts';
 import { MAX_SHELF_STRANDED_IDS, recoveredTally, shelfTally, type ShelfRow } from '../../src/db.ts';
@@ -169,7 +169,7 @@ ok('seven completed cycles, newest first',
   future.map((m) => m.date).slice(0, 7),
   ['2099-01-07', '2099-01-06', '2099-01-05', '2099-01-04', '2099-01-03', '2099-01-02', '2099-01-01']);
 ok('no metrics and no flag for a cycle that never ran',
-  future[0], { date: '2099-01-07', has_metrics: false, reason: null });
+  future[0], { date: '2099-01-07', has_metrics: false, reason: null, reason_source: null });
 // THE REGRESSION (2026-09-27). The 7-day window forgot the gap it was written for:
 // 2026-09-17/18/19 aged out of it by 09-25 and the field read `[]` for two cycles
 // while six reports were owed. A date with grounded metrics on disk is still
@@ -182,6 +182,38 @@ ok('newest first', liveMissing.map((m) => m.date).join() ===
   [...liveMissing.map((m) => m.date)].sort().reverse().join(), true);
 ok('the list is capped so a backlog cannot crowd out the cycle',
   liveMissing.length <= MAX_MISSING_DEBRIEFS, true);
+// THE AGENT'S OWN WORDS OUTRANK THE FLAG, IN HINDSIGHT TOO (2026-12-13). Every flag
+// written before 2026-12-12 says "exited 1 (124 = hit the 1h timeout)" whatever really
+// happened, because the branch reading the agent's error could not be reached. The nine
+// flags from 12-03 to 12-11 all say that about an expired OAuth login, and the truth is
+// still on disk in the result JSON each flag names.
+const flagDir = mkdtempSync(joinPath(tmpdir(), 'debrief-flag-'));
+const resJson = joinPath(flagDir, 'debrief-20261211T082000Z.json');
+writeFileSync(resJson, JSON.stringify({
+  is_error: true,
+  result: 'Failed to authenticate: OAuth session expired and could not be refreshed',
+  duration_ms: 174,
+}));
+const flagText = [
+  '2026-12-11T08:21:04Z cycle 2026-12-11 has no debrief.',
+  'Reason: the debrief agent exited 1 (124 = hit the 1h timeout)',
+  `Agent result JSON: ${resJson}`,
+].join('\n');
+ok('a pre-fix flag is corrected from the agent\'s own result JSON',
+  agentReportedError(flagText),
+  'the debrief agent returned an error: Failed to authenticate: OAuth session expired and could not be refreshed');
+const okJson = joinPath(flagDir, 'clean.json');
+writeFileSync(okJson, JSON.stringify({ is_error: false, result: 'Done.' }));
+ok('an agent that reported no error cannot overwrite the flag',
+  agentReportedError(`Reason: x\nAgent result JSON: ${okJson}`), null);
+const emptyJson = joinPath(flagDir, 'empty.json');
+writeFileSync(emptyJson, '{"is_error":true,"result":""}');
+ok('an error with no words leaves the flag standing',
+  agentReportedError(`Reason: x\nAgent result JSON: ${emptyJson}`), null);
+ok('a killed agent wrote no JSON, so there is nothing to prefer',
+  agentReportedError(`Reason: x\nAgent result JSON: ${joinPath(flagDir, 'gone.json')}`), null);
+ok('a flag naming no result JSON is left alone', agentReportedError('Reason: x'), null);
+rmSync(flagDir, { recursive: true, force: true });
 console.log(`     (live: ${JSON.stringify(liveMissing.map((m) => m.date))})`);
 
 // debriefOutageAlarm (2026-12-12) — the same gap, said out loud by something that is still
@@ -2714,6 +2746,39 @@ ok('a different newest answer breaks the streak rather than extending it',
 ok('an unreadable log is unknown, not a gate with fresh numbers',
   (() => {
     const i = bandGateIdle(null);
+    return [i.reason, i.runs];
+  })(),
+  [null, null]);
+// A BANDS LINE OVER AN EMPTY ROSTER IS NOT A JUDGEMENT (2026-12-13). The day after the
+// idle fields shipped, InboxKit started answering with mailboxes that are not SmartLead
+// senders, so the gate wrote a bands summary of all zeros every hour: it passed the old
+// "did it print a bands line" test, and the whole block published a fleet of nobody as
+// today's fresh fleet with no cause named.
+const BAND_LOG_ZERO = [
+  '[2026-12-12T22:05:09Z] start [LIVE]',
+  '[2026-12-12T22:05:10Z] InboxKit returned no warmup subscriptions; nothing judged, nothing changed',
+  '[2026-12-12T23:05:21Z] start [LIVE]',
+  '[2026-12-12T23:05:23Z] InboxKit: 30 warmup subscriptions, 0 of them SmartLead sending accounts (124 SmartLead accounts have no warmup record)',
+  '[2026-12-12T23:05:23Z] bands: 0 stop, 0 watch, 0 normal; changes: 0 to stop, 0 to watch, 0 back to normal; actions 0 done, 0 failed',
+  '[2026-12-13T00:05:27Z] start [LIVE]',
+  '[2026-12-13T00:05:28Z] InboxKit: 30 warmup subscriptions, 0 of them SmartLead sending accounts (124 SmartLead accounts have no warmup record)',
+  '[2026-12-13T00:05:28Z] bands: 0 stop, 0 watch, 0 normal; changes: 0 to stop, 0 to watch, 0 back to normal; actions 0 done, 0 failed',
+].join('\n');
+ok('a zero bands line names its cause and counts only the runs that gave it',
+  (() => {
+    const i = bandGateIdle(BAND_LOG_ZERO);
+    return [i.reason, i.runs];
+  })(),
+  ['InboxKit: 30 warmup subscriptions, 0 of them SmartLead sending accounts (124 SmartLead accounts have no warmup record)', 2]);
+ok('a bands line covering one mailbox is still a working gate',
+  (() => {
+    const i = bandGateIdle(`${BAND_LOG_ZERO}\n[2026-12-13T01:05:07Z] start [LIVE]\n[2026-12-13T01:05:09Z] InboxKit: 30 warmup subscriptions\n[2026-12-13T01:05:09Z] bands: 0 stop, 0 watch, 1 normal; changes: 0 to stop, 0 to watch, 0 back to normal; actions 0 done, 0 failed`);
+    return [i.reason, i.runs];
+  })(),
+  [null, null]);
+ok('a bands wording this cannot read counts as a judgement, never as nobody',
+  (() => {
+    const i = bandGateIdle('[t] start [LIVE]\n[t] something happened\n[t] bands: renamed shape nobody here parses');
     return [i.reason, i.runs];
   })(),
   [null, null]);

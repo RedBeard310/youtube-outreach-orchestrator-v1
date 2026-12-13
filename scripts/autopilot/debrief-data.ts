@@ -817,9 +817,29 @@ export type FleetFacts = {
    *
    *  Both ages are null without a window or an unreadable run stamp, and both idle fields
    *  are null when the gate's log cannot be read — unknown, and NOT a gate with fresh
-   *  numbers. */
+   *  numbers.
+   *
+   *  AND READ `band_gate_judged_nobody` BESIDE THE STALENESS (2026-12-13). The field above
+   *  asks whether the gate produced a reading inside the cycle, and a gate can produce one
+   *  every hour and still band nobody at all. It started doing exactly that the day after
+   *  that fix shipped: from 2026-12-12T23:05:23Z InboxKit answered with 30 warmup
+   *  subscriptions of which 0 are SmartLead sending accounts, so every run wrote `bands: 0
+   *  stop, 0 watch, 0 normal` and this block published `band_normal: 0`, `band_stop: 0` and
+   *  `band_roster: 0` with `band_gate_stale: false` beside them — a fleet of zero mailboxes
+   *  presented as today's fresh fleet, and `band_gate_idle_reason` silent because the run
+   *  had a summary line. A reader opening the staleness field first is told the numbers are
+   *  current, which is true, and not that they are about nobody.
+   *
+   *  `band_gate_judged_nobody` is whether the reading every band figure comes from covered
+   *  no mailboxes. When it is true, those figures are not a fleet that collapsed, they are
+   *  a fleet that was never measured, and `band_gate_idle_reason` carries the gate's own
+   *  words for why. The cause is InboxKit's warmup list and automator's roster, so the
+   *  repair is not this repo's to make — and while it holds, the gate can resume nothing it
+   *  suspended, so `band_owned_offline` is a floor. Null, not false, when the roster cannot
+   *  be read at all. */
   band_gate_age_hours: number | null;
   band_gate_stale: boolean | null;
+  band_gate_judged_nobody: boolean | null;
   band_gate_idle_reason: string | null;
   band_gate_idle_runs: number | null;
   /** The band gate's OWN day-over-day move, read from its own retained run history
@@ -1003,6 +1023,7 @@ const NO_FLEET: FleetFacts = {
   band_gate_owned: null,
   band_gate_age_hours: null,
   band_gate_stale: null,
+  band_gate_judged_nobody: null,
   band_gate_idle_reason: null,
   band_gate_idle_runs: null,
   band_prev_at: null,
@@ -1126,8 +1147,18 @@ export function inboxGateFacts(raw: unknown, adopted: Record<string, string[]> =
  *  instrument: on 2026-12-12 it was 278 runs of `InboxKit returned no warmup subscriptions`
  *  reaching back to 2026-11-30T19:05:31Z.
  *
- *  Pure, so the selftest can feed it a log. Both fields are null for a log this cannot
- *  read and for a newest run that DID judge the fleet, which is a working gate. */
+ *  A `bands:` LINE IS NOT A JUDGEMENT OF THE FLEET WHEN IT COVERS NOBODY (2026-12-13). The
+ *  test above was "did this run print a bands summary", and the day after it shipped the
+ *  gate started printing one over an empty roster. At 2026-12-12T23:05:23Z InboxKit began
+ *  answering again — `30 warmup subscriptions, 0 of them SmartLead sending accounts (124
+ *  SmartLead accounts have no warmup record)` — so every run from then on wrote `bands: 0
+ *  stop, 0 watch, 0 normal`. That satisfied this test AND `band_gate_stale` (a reading
+ *  really did land inside the cycle), so the whole block published a fleet of 0/0/0 as
+ *  today's fresh, comparable truth with the cause sitting one line above the summary and
+ *  nothing reading it, while 85 mailboxes the gate holds suspended sat outside its roster.
+ *  Which is the 2026-12-12 fault one shape over: a gate judging nobody must name itself,
+ *  however it chooses to say so. So a bands line whose three counts are all zero is a run
+ *  that judged nobody, and the reason is its first line that is not the summary. */
 export function bandGateIdle(log: string | null): { reason: string | null; runs: number | null } {
   if (!log || typeof log !== 'string') return { reason: null, runs: null };
   const lines = log.split('\n').map((l) => l.trim()).filter(Boolean);
@@ -1139,15 +1170,26 @@ export function bandGateIdle(log: string | null): { reason: string | null; runs:
     else if (runs.length) runs[runs.length - 1]!.push(body);
   }
   if (!runs.length) return { reason: null, runs: null };
-  const judged = (r: string[]) => r.some((l) => /^bands:/.test(l));
+  // Judged SOMEBODY: a bands summary covering at least one mailbox. An unparseable
+  // summary counts as a judgement, because a wording this cannot read is unknown and
+  // must never be reported as a gate that banded nobody.
+  const judged = (r: string[]) => r.some((l) => {
+    if (!/^bands:/.test(l)) return false;
+    const counts = [...l.matchAll(/(\d+)\s+(?:stop|watch|normal)\b/g)].map((m) => Number(m[1]));
+    return counts.length < 3 || counts.some((n) => n > 0);
+  });
+  // The run's own answer: the first line that is not the bands summary, so a run that
+  // printed a zero summary still reports the cause above it rather than the summary.
+  const why = (r: string[]) => r.find((l) => !/^bands:/.test(l)) ?? r[0] ?? null;
   const newest = runs[runs.length - 1]!;
   // A newest run still in flight has no lines yet; that is not an idle verdict.
   if (judged(newest) || newest.length === 0) return { reason: null, runs: null };
-  const reason = newest[0]!;
+  const reason = why(newest);
+  if (reason === null) return { reason: null, runs: null };
   let streak = 0;
   for (let i = runs.length - 1; i >= 0; i -= 1) {
     const r = runs[i]!;
-    if (judged(r) || r.length === 0 || r[0] !== reason) break;
+    if (judged(r) || r.length === 0 || why(r) !== reason) break;
     streak += 1;
   }
   return { reason: reason.slice(0, 160), runs: streak };
@@ -1163,7 +1205,7 @@ export function bandGateFacts(
   window: { sinceISO: string; untilISO: string } | null = null,
 ): Omit<Pick<FleetFacts,
   | 'band_gate_run_at' | 'band_normal' | 'band_watch' | 'band_stop' | 'band_gate_owned'
-  | 'band_gate_age_hours' | 'band_gate_stale'
+  | 'band_gate_age_hours' | 'band_gate_stale' | 'band_gate_judged_nobody'
   | 'band_prev_at' | 'band_normal_prev' | 'band_watch_prev' | 'band_stop_prev'
   | 'band_normal_change' | 'band_stop_change' | 'band_gap_hours' | 'band_delta_comparable'
   | 'band_roster' | 'band_roster_prev' | 'band_roster_change' | 'band_roster_comparable'
@@ -1179,7 +1221,7 @@ export function bandGateFacts(
   const blank = {
     band_gate_run_at: null, band_normal: null, band_watch: null,
     band_stop: null, band_gate_owned: null, reasons: {},
-    band_gate_age_hours: null, band_gate_stale: null,
+    band_gate_age_hours: null, band_gate_stale: null, band_gate_judged_nobody: null,
     band_prev_at: null, band_normal_prev: null, band_watch_prev: null, band_stop_prev: null,
     band_normal_change: null, band_stop_change: null,
     band_roster: null, band_roster_prev: null, band_roster_change: null,
@@ -1535,6 +1577,10 @@ export function bandGateFacts(
       ? Number(((untilMs - lastMs) / 3_600_000).toFixed(1))
       : null,
     band_gate_stale: Number.isFinite(lastMs) && sinceMs !== null ? lastMs < sinceMs : null,
+    // A gate can fire hourly, be perfectly fresh, and have banded nobody. See the
+    // FleetFacts block: the staleness field cannot catch that, because the reading really
+    // is today's — it is just not about anybody.
+    band_gate_judged_nobody: roster === null ? null : roster === 0,
     band_prev_at: typeof prev?.at === 'string' ? prev.at : null,
     band_normal_prev: normalPrev,
     band_watch_prev: watchPrev,
@@ -1645,6 +1691,7 @@ export function fleetFacts(
     band_gate_owned: band.band_gate_owned,
     band_gate_age_hours: band.band_gate_age_hours,
     band_gate_stale: band.band_gate_stale,
+    band_gate_judged_nobody: band.band_gate_judged_nobody,
     band_gate_idle_reason: bandIdle.reason,
     band_gate_idle_runs: bandIdle.runs,
     band_prev_at: band.band_prev_at,
@@ -2871,7 +2918,27 @@ export function sendPlanHealth(
       'the gate can no longer resume ANY suspension it owns, so band_owned_offline is a ' +
       'floor while this is true. The ages are null without a window or a readable stamp ' +
       'and the idle fields are null on an unreadable log or a newest run that really did ' +
-      'judge the fleet: unknown, and NOT a gate with fresh numbers.',
+      'judge the fleet: unknown, and NOT a gate with fresh numbers. AND READ ' +
+      'band_gate_judged_nobody BESIDE IT (2026-12-13): the field above asks whether the ' +
+      'gate produced a reading inside the cycle, and a gate can produce one every hour and ' +
+      'band nobody at all — which it began doing the DAY AFTER that fix shipped, so the ' +
+      'one field a reader was just told to open first answered "these numbers are current" ' +
+      'about numbers describing nobody. At 2026-12-12T23:05:23Z InboxKit started answering ' +
+      'again with "30 warmup subscriptions, 0 of them SmartLead sending accounts (124 ' +
+      'SmartLead accounts have no warmup record)", so every run from then on wrote "bands: ' +
+      '0 stop, 0 watch, 0 normal" — which cleared the staleness test, because a reading ' +
+      'really did land inside the cycle, AND cleared the idle test, because idle was ' +
+      'defined as a run with no bands line. This block published band_normal 0, band_stop ' +
+      '0 and band_roster 0 as today\'s fresh fleet with no cause anywhere, while the cause ' +
+      'sat one line above the summary in the gate\'s own log and 85 mailboxes it holds ' +
+      'suspended sat outside its roster. band_gate_judged_nobody is whether the reading ' +
+      'every band figure comes from covered any mailbox: when it is true those figures are ' +
+      'not a fleet that collapsed, they are a fleet that was never measured, and ' +
+      'band_gate_idle_reason now carries the gate\'s own words for a zero summary too (a ' +
+      'bands line all of whose counts are zero is a run that judged nobody, and an ' +
+      'unreadable summary wording still counts as a judgement, because unknown must never ' +
+      'read as nobody). band_owned_offline is a floor while it holds, for the same reason ' +
+      'as above. Null, not false, when the roster cannot be read.',
   };
 }
 
@@ -5400,9 +5467,48 @@ function parkedAtCycleStart(sinceISO: string): number | null {
 //    ever be written anyway.
 //
 // Newest first, capped, so a long backlog cannot crowd out the current cycle.
+// THE AGENT'S OWN WORDS OUTRANK THE FLAG'S INFERENCE, INCLUDING IN HINDSIGHT (2026-12-13).
+//
+// `reason` was whatever `debrief.sh` wrote into the flag at the time, and until 2026-12-12
+// that script could not reach the branch that reads the agent's own error: `claude -p`
+// exits nonzero on a failed login, so the exit-code test always won and every flag said
+// "the debrief agent exited 1 (124 = hit the 1h timeout)". The script is fixed, and the
+// nine flags it already wrote are not. They are still the newest thing any reader has: on
+// 2026-12-13 this field published that wording for all nine of 12-03 to 12-11, every one of
+// which was `Failed to authenticate: OAuth session expired and could not be refreshed`
+// returned in about 200ms. A slow agent and an expired login are opposite repairs, and the
+// wrong one was on the record for nine mornings and would have stayed there for good.
+//
+// The answer is already on disk and does not expire: each flag names the agent's result
+// JSON, that file is retained, and it holds the agent's own verdict. So the reason is read
+// from there whenever it says `is_error`, and the flag's text is the fallback. That fixes
+// the nine rows and any flag a pre-fix copy of the script ever writes again, and it is a
+// no-op on a flag already carrying the agent's words. `reason_source` says which it is, so
+// a corrected row is visible as one rather than quietly rewriting history.
+//
+// A real timeout cannot collide with this: `timeout` kills the agent before it writes any
+// JSON, so there is nothing for this to prefer.
+export function agentReportedError(flagText: string): string | null {
+  const path = (flagText.split('\n').find((l) => l.startsWith('Agent result JSON: ')) ?? '')
+    .replace(/^Agent result JSON: /, '').trim();
+  if (!path || !existsSync(path)) return null;
+  try {
+    const j = JSON.parse(readFileSync(path, 'utf8')) as { is_error?: unknown; result?: unknown };
+    if (j?.is_error !== true) return null;
+    const words = typeof j.result === 'string' ? j.result.trim() : '';
+    if (!words) return null;
+    return `the debrief agent returned an error: ${words.slice(0, 300)}`;
+  } catch { return null; }
+}
+
 export const MAX_MISSING_DEBRIEFS = 14;
 
-export function missingDebriefs(today: string): Array<{ date: string; has_metrics: boolean; reason: string | null }> {
+export function missingDebriefs(today: string): Array<{
+  date: string;
+  has_metrics: boolean;
+  reason: string | null;
+  reason_source: 'agent' | 'flag' | null;
+}> {
   const RUNS = '/home/casey/repos/casey-assistant/brain/lead-gen/runs';
   const todayMs = Date.parse(`${today}T12:00:00Z`);
   if (Number.isNaN(todayMs)) return [];
@@ -5419,18 +5525,34 @@ export function missingDebriefs(today: string): Array<{ date: string; has_metric
       if (m && m[1]! < today) dates.add(m[1]!);
     }
   } catch { /* an unreadable log dir leaves the 7-day window, which is the old behaviour */ }
-  const out: Array<{ date: string; has_metrics: boolean; reason: string | null }> = [];
+  const out: Array<{
+    date: string;
+    has_metrics: boolean;
+    reason: string | null;
+    reason_source: 'agent' | 'flag' | null;
+  }> = [];
   for (const d of [...dates].sort().reverse()) {
     if (existsSync(join(RUNS, `lead-run-${d}.html`))) continue;
     const flag = join(LOGS, `autopilot-debrief-missing-${d}.flag`);
     let reason: string | null = null;
+    let source: 'agent' | 'flag' | null = null;
     if (existsSync(flag)) {
       try {
-        reason = (readFileSync(flag, 'utf8').split('\n').find((l) => l.startsWith('Reason: ')) ?? '')
+        const text = readFileSync(flag, 'utf8');
+        reason = (text.split('\n').find((l) => l.startsWith('Reason: ')) ?? '')
           .replace(/^Reason: /, '').trim() || null;
+        source = reason === null ? null : 'flag';
+        // The agent's own verdict wins over whatever the script inferred at the time.
+        const own = agentReportedError(text);
+        if (own !== null) { reason = own; source = 'agent'; }
       } catch { /* a flag we cannot read is still a flag */ }
     }
-    out.push({ date: d, has_metrics: existsSync(join(LOGS, `autopilot-debrief-${d}.json`)), reason });
+    out.push({
+      date: d,
+      has_metrics: existsSync(join(LOGS, `autopilot-debrief-${d}.json`)),
+      reason,
+      reason_source: source,
+    });
     if (out.length >= MAX_MISSING_DEBRIEFS) break;
   }
   return out;
