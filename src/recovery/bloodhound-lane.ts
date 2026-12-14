@@ -2121,7 +2121,7 @@ export function collectYield(
  */
 export function collectPassAttribution(
   logText: string,
-  opts: { minSample?: number } = {},
+  opts: { minSample?: number; passesBack?: number } = {},
 ): {
   sampled: number;
   noSite: number;
@@ -2234,9 +2234,22 @@ export function collectPassAttribution(
   }
   // Judge the same pass collectYield judges: the newest COMPLETED one big enough
   // to read. A short batch is the tail of a lap, not a sample of the lane.
+  //
+  // `passesBack` steps back through the qualifying passes instead (2026-12-14), so a
+  // caller that has to describe a WHOLE CYCLE can read each of its passes with this
+  // exact function rather than a second copy of the parse. Four re-implementations of
+  // this pass boundary have gone wrong already (09-13, 09-22, 09-28, and the 10-25
+  // silent cap), and a fifth is the worst place for one: the alarm and the daily
+  // snapshot would disagree about the same pass. Default 0 is the newest, which is
+  // every existing caller unchanged.
+  const back = Math.max(0, Math.trunc(opts.passesBack ?? 0));
   let pick = -1;
+  let skipped = back;
   for (let i = ends.length - 1; i >= 0; i--) {
-    if (ends[i]!.of >= minSample) { pick = i; break; }
+    if (ends[i]!.of < minSample) continue;
+    if (skipped > 0) { skipped--; continue; }
+    pick = i;
+    break;
   }
   if (pick < 0) return null;
   const start = pick === 0 ? 0 : ends[pick - 1]!.at + 1;
@@ -2425,4 +2438,110 @@ export function noSiteCause(
   // Which half of the no-site leads is bigger: the ones Brave could not find a
   // candidate for, or the ones whose candidate the gate threw out.
   return att.braveGateRejected >= (att.braveSocialOnly ?? 0) ? 'ownership_gate' : 'no_candidates';
+}
+
+/** Site resolution over EVERY pass of a cycle, not just the newest one.
+ *
+ *  WHY (2026-12-14). Website resolution is the lane's one load-bearing input — nine of
+ *  its collection methods start from `ctx.website` — so the no-site rate decides the
+ *  pass yield, which while discovery is paused is the whole output of the pipeline.
+ *  The 2026-10-05 fix put that reading in the daily snapshot and it describes ONE pass,
+ *  the newest judged one, which is right for "is the lane working right now" and is the
+ *  wrong unit for a day. The 11-09 fix had already found that for the error roll-up and
+ *  added `cycle`; site resolution was left behind in the same block.
+ *
+ *  The 2026-12-14 cycle is the shape. Three passes ran, 401 leads. The first resolved
+ *  NO website for 94 of its 101 leads — 93%, well over the 70% alarm bar, cause
+ *  `ownership_gate`, zero contact points — and the hourly check-in recorded exactly
+ *  that at 14:11Z. The snapshot the debrief is written from published the newest pass
+ *  instead: 1 no-site of 150, `cause: resolution_ok`, `collapsed: false`. A reader
+ *  working from that file alone would have said resolution was fine on a day a quarter
+ *  of the book's leads hit a wall, and `newer_passes_skipped: 0` truthfully said
+ *  nothing newer had been skipped, because the missing pass was OLDER.
+ *
+ *  So: `no_site_pct` is the cycle's own rate, `by_pass` is each pass oldest-first with
+ *  its own rate and cause, and `worst_no_site_pct` / `worst_cause` / `passes_collapsed`
+ *  are what a single collapsed pass inside an otherwise healthy day looks like. Read
+ *  the worst pass and its cause BEFORE deciding anything costs money: `ownership_gate`
+ *  and `no_candidates` cannot be bought back with Brave credit, which is the 10-10 and
+ *  10-20 lesson.
+ *
+ *  The Brave counters are summed only when every measured pass carried the footer line,
+ *  because a partial sum reads as a smaller plan than was really spent. Null is
+ *  unknowable and NOT zero. `passes_unmeasured` is how many passes of the window could
+ *  not be attributed at all (a truncated log, a pass under the sample floor), so a
+ *  window this can only partly see says so rather than answering for the part it saw. */
+export type CollectCycleSite = {
+  passes_measured: number;
+  passes_unmeasured: number;
+  sampled: number;
+  no_site: number;
+  no_site_pct: number;
+  /** Oldest first, so it lines up with `top_fault_condition_by_pass`. */
+  by_pass: { leads: number; no_site: number; no_site_pct: number; cause: NoSiteCause }[];
+  worst_no_site_pct: number;
+  worst_cause: NoSiteCause;
+  /** Passes at or above the no-site alarm bar — the ones the hourly check-in called a
+   *  collapse. A nonzero count on a healthy-looking cycle rate is the 2026-12-14 shape. */
+  passes_collapsed: number;
+  brave_searches: number | null;
+  brave_candidates: number | null;
+  brave_accepted: number | null;
+  brave_gate_rejected: number | null;
+  brave_refused_searches: number | null;
+  brave_social_only: number | null;
+};
+
+export function collectCycleSiteResolution(
+  logText: string,
+  passCount: number,
+  opts: { minSample?: number; alarmPct?: number } = {},
+): CollectCycleSite | null {
+  const want = Math.max(0, Math.trunc(passCount));
+  if (want === 0) return null;
+  const alarmPct = opts.alarmPct ?? 70;
+  // Newest first out of the attribution, then reversed, so `by_pass` reads
+  // oldest-first like every other per-pass list in the snapshot.
+  const atts: NonNullable<ReturnType<typeof collectPassAttribution>>[] = [];
+  let unmeasured = 0;
+  for (let back = 0; back < want; back++) {
+    const att = collectPassAttribution(logText, { minSample: opts.minSample, passesBack: back });
+    if (att === null) unmeasured++;
+    else atts.push(att);
+  }
+  if (atts.length === 0) return null;
+  const ordered = [...atts].reverse();
+  const sampled = ordered.reduce((s, a) => s + a.sampled, 0);
+  const noSite = ordered.reduce((s, a) => s + a.noSite, 0);
+  const byPass = ordered.map((a) => ({
+    leads: a.sampled,
+    no_site: a.noSite,
+    no_site_pct: a.noSitePct,
+    cause: noSiteCause(a, alarmPct),
+  }));
+  // The worst pass, not the first one at the bar: a day holding two collapses should
+  // name the deeper one, and ties keep the oldest so a reader looking for when it
+  // started lands on the right pass.
+  const worst = byPass.reduce((w, p) => (p.no_site_pct > w.no_site_pct ? p : w), byPass[0]!);
+  const sumIf = (
+    f: (a: NonNullable<ReturnType<typeof collectPassAttribution>>) => number | null,
+  ): number | null =>
+    ordered.every((a) => f(a) !== null) ? ordered.reduce((s, a) => s + (f(a) ?? 0), 0) : null;
+  return {
+    passes_measured: ordered.length,
+    passes_unmeasured: unmeasured,
+    sampled,
+    no_site: noSite,
+    no_site_pct: sampled > 0 ? (noSite / sampled) * 100 : 0,
+    by_pass: byPass,
+    worst_no_site_pct: worst.no_site_pct,
+    worst_cause: worst.cause,
+    passes_collapsed: byPass.filter((p) => p.no_site_pct >= alarmPct).length,
+    brave_searches: sumIf((a) => a.braveSearches),
+    brave_candidates: sumIf((a) => a.braveCandidates),
+    brave_accepted: sumIf((a) => a.braveAccepted),
+    brave_gate_rejected: sumIf((a) => a.braveGateRejected),
+    brave_refused_searches: sumIf((a) => a.braveRefusedSearches),
+    brave_social_only: sumIf((a) => a.braveSocialOnly),
+  };
 }

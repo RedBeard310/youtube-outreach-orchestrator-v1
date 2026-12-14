@@ -27,6 +27,7 @@ import { discoveryReportKey } from '../../src/discovery-method.ts';
 import {
   aggregateCollectPasses,
   collectBookDepth,
+  collectCycleSiteResolution,
   collectPassAttribution,
   collectPasses,
   collectYieldBetween,
@@ -7266,13 +7267,30 @@ async function main(): Promise<void> {
         // pass that died or ran under the 30-lead floor shows up as a gap between them
         // rather than silently shrinking the window. Null is an unreadable log, which is
         // unknown and NOT a quiet lane.
+        //
+        // AND SITE RESOLUTION WAS STILL ONE PASS OF THE THREE (2026-12-14). The 11-09
+        // fix above rolled the ERRORS up to the cycle and left the lane's one
+        // load-bearing input — whether a pass resolved any website at all — reading off
+        // the newest pass alone. On 2026-12-14 the cycle's FIRST pass resolved no site
+        // for 94 of its 101 leads (93%, cause `ownership_gate`, zero points) and the
+        // hourly check-in recorded that collapse at 14:11Z; this block published
+        // `no_site_pct: 0.67`, `cause: resolution_ok`, `collapsed: false` off the last
+        // pass, and `newer_passes_skipped: 0` was true because the missing pass was
+        // OLDER. A quarter of the cycle's leads hit a wall and the file said the lane
+        // was fine. `site` is the same reading over every pass of the window, from the
+        // same function the alarm uses — read `worst_no_site_pct` and `worst_cause`
+        // first, and `passes_collapsed` before calling a healthy cycle rate healthy.
         cycle: (() => {
           if (passes.length === 0) return null;
           const dispatched = cycleCampaignEvents(sinceISO, untilISO)
             .filter((e) => e.event === 'bloodhound_collect').length;
           const want = Math.max(1, Math.min(dispatched || 1, passes.length));
           const agg = aggregateCollectPasses(passes.slice(-want));
-          return agg === null ? null : { passes_dispatched: dispatched, ...agg };
+          return agg === null ? null : {
+            passes_dispatched: dispatched,
+            ...agg,
+            site: collectCycleSiteResolution(text, want),
+          };
         })(),
       };
     } catch {
@@ -7867,6 +7885,19 @@ async function main(): Promise<void> {
         'visible rather than reading as the whole cycle. Null is a pass that printed no gate ' +
         'line, which is a pass predating 11-22 OR one where no declared link hopped at all: ' +
         'unknown, and NOT a gate that refused nobody. ' +
+        'AND READ cycle.site BEFORE BELIEVING THE no_site_pct ABOVE (2026-12-14): every ' +
+        'site-resolution field outside cycle.site describes the NEWEST pass, and on ' +
+        '2026-12-14 the cycle\'s FIRST pass resolved no website for 94 of its 101 leads ' +
+        '(93%, cause ownership_gate, zero points, the hourly check-in recorded it at ' +
+        '14:11Z) while this block published 1 no-site of 150, resolution_ok and ' +
+        'collapsed:false off the last pass. newer_passes_skipped was truthfully 0, because ' +
+        'the pass it missed was OLDER. Read cycle.site.worst_no_site_pct and worst_cause ' +
+        'first and cycle.site.passes_collapsed before calling a healthy cycle rate healthy; ' +
+        'by_pass is oldest-first beside top_fault_condition_by_pass. ownership_gate and ' +
+        'no_candidates cannot be bought back with Brave credit whatever the rate says. The ' +
+        'brave_* sums are null unless EVERY measured pass carried the footer line, because ' +
+        'a partial sum reads as a smaller plan than was spent, and passes_unmeasured is how ' +
+        'much of the window could not be attributed at all. ' +
         'A climbing collect_book_stranded is the real fault ' +
         'signal (a selector gap has reopened). Emails here are unverified: the verify pass ' +
         'decides which ones flip to approved_hold.',

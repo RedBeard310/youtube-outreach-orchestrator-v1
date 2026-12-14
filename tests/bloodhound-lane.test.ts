@@ -22,6 +22,7 @@ import {
   causeCondition,
   rollUpConditions,
   collectYield,
+  collectCycleSiteResolution,
   collectPassAttribution,
   noSiteCause,
   searchDied,
@@ -1391,4 +1392,105 @@ test('aggregateCollectPasses: sums the gate and says how many passes it saw', ()
   assert.equal(agg.redirect_gate!.passes_measured, 3);
   // No pass printed a line at all: unknown, not a cycle with no hops.
   assert.equal(aggregateCollectPasses(collectPasses(pass(null)))!.redirect_gate, null);
+});
+
+// --- collectCycleSiteResolution: site resolution over a WHOLE cycle, not just the
+// --- newest pass. Added 2026-12-14.
+//
+// The 12-14 cycle ran three collect passes over 401 leads. Its FIRST pass resolved no
+// website for 94 of 101 leads (93%, cause ownership_gate, zero points) and the hourly
+// check-in recorded that collapse; the daily snapshot published the newest pass instead
+// — 1 no-site of 150, resolution_ok, collapsed:false — and `newer_passes_skipped: 0`
+// was truthfully 0, because the pass it missed was OLDER. The cycle's real rate was 130
+// no-site of 401 (32%), with the ownership gate refusing 101 of 118 candidates.
+
+test('collectPassAttribution: passesBack steps back through the qualifying passes', () => {
+  const log = [
+    attPass(attIds(0, 40), { hit: 2, none: 36 }),
+    attPass(attIds(100, 40), { hit: 10, none: 4 }),
+    attPass(attIds(200, 40), { hit: 20, none: 1 }),
+  ].join('\n');
+  assert.equal(collectPassAttribution(log)!.noSite, 1, 'default is still the newest pass');
+  assert.equal(collectPassAttribution(log, { passesBack: 0 })!.noSite, 1);
+  assert.equal(collectPassAttribution(log, { passesBack: 1 })!.noSite, 4);
+  assert.equal(collectPassAttribution(log, { passesBack: 2 })!.noSite, 36);
+  // Past the oldest pass is unknown, not an empty pass.
+  assert.equal(collectPassAttribution(log, { passesBack: 3 }), null);
+});
+
+test('collectPassAttribution: passesBack skips short passes exactly as the newest pick does', () => {
+  // A tail-of-lap batch is not a sample of the lane, so stepping back must count the
+  // same passes the newest-pick counts — otherwise the alarm and the roll-up would
+  // disagree about which pass is which.
+  const log = [
+    attPass(attIds(0, 40), { hit: 2, none: 30 }),
+    attPass(attIds(100, 11), { hit: 0, none: 11 }),
+    attPass(attIds(200, 40), { hit: 20, none: 2 }),
+  ].join('\n');
+  assert.equal(collectPassAttribution(log)!.noSite, 2);
+  assert.equal(collectPassAttribution(log, { passesBack: 1 })!.noSite, 30);
+  assert.equal(collectPassAttribution(log, { passesBack: 2 }), null);
+});
+
+test('collectCycleSiteResolution: one collapsed pass cannot hide behind a healthy cycle', () => {
+  // The 2026-12-14 shape, scaled down: a collapsed first pass, two healthy ones after.
+  const log = [
+    attPass(attIds(0, 101), { hit: 0, none: 94 }),
+    braveLine(101, 88, 13, 0),
+    attPass(attIds(200, 150), { hit: 1, none: 35 }),
+    braveLine(40, 25, 10, 0),
+    attPass(attIds(400, 150), { hit: 3, none: 1 }),
+    braveLine(6, 5, 1, 0),
+  ].join('\n');
+  const c = collectCycleSiteResolution(log, 3)!;
+  assert.equal(c.passes_measured, 3);
+  assert.equal(c.passes_unmeasured, 0);
+  assert.equal(c.sampled, 401);
+  assert.equal(c.no_site, 130);
+  assert.equal(Number(c.no_site_pct.toFixed(0)), 32, 'the cycle rate, not the last pass');
+  // Oldest first, so it reads beside top_fault_condition_by_pass.
+  assert.deepEqual(c.by_pass.map((p) => p.leads), [101, 150, 150]);
+  assert.equal(Number(c.by_pass[0]!.no_site_pct.toFixed(0)), 93);
+  assert.equal(c.by_pass[0]!.cause, 'ownership_gate');
+  assert.equal(c.by_pass[2]!.cause, 'resolution_ok');
+  // The one reading that says a day held a collapse at all.
+  assert.equal(c.passes_collapsed, 1);
+  assert.equal(Number(c.worst_no_site_pct.toFixed(0)), 93);
+  assert.equal(c.worst_cause, 'ownership_gate');
+  // Brave is summed over the cycle, so the gate refusal can be priced for the day.
+  assert.equal(c.brave_searches, 147);
+  assert.equal(c.brave_candidates, 118);
+  assert.equal(c.brave_refused_searches, 0);
+  assert.equal(c.brave_social_only, 24);
+  // And the newest-pass reading every existing caller uses is untouched.
+  assert.equal(collectPassAttribution(log)!.noSite, 1);
+});
+
+test('collectCycleSiteResolution: a partial Brave sum reads as unknown, never as the cycle', () => {
+  const log = [
+    attPass(attIds(0, 40), { hit: 0, none: 38 }),
+    attPass(attIds(100, 40), { hit: 5, none: 2 }),
+    braveLine(6, 5, 1, 0),
+  ].join('\n');
+  const c = collectCycleSiteResolution(log, 2)!;
+  assert.equal(c.sampled, 80);
+  assert.equal(c.no_site, 40);
+  // One pass predates the footer line, so the sum is unknowable and NOT 6.
+  assert.equal(c.brave_searches, null);
+  assert.equal(c.brave_candidates, null);
+  // The no-site reading still works, and the pass with no footer is unmeasured, not ok.
+  assert.equal(c.by_pass[0]!.cause, 'unmeasured');
+  assert.equal(c.passes_collapsed, 1);
+});
+
+test('collectCycleSiteResolution: a window wider than the log says what it could not see', () => {
+  const log = attPass(attIds(0, 40), { hit: 1, none: 4 });
+  const c = collectCycleSiteResolution(log, 4)!;
+  assert.equal(c.passes_measured, 1);
+  assert.equal(c.passes_unmeasured, 3, 'three dispatched passes the log cannot supply');
+  assert.equal(c.sampled, 40);
+  // No pass at all is null, which is an unreadable log and not a lane that resolved
+  // nothing.
+  assert.equal(collectCycleSiteResolution('', 3), null);
+  assert.equal(collectCycleSiteResolution(log, 0), null);
 });
