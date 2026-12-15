@@ -837,12 +837,39 @@ export type FleetFacts = {
    *  words for why. The cause is InboxKit's warmup list and automator's roster, so the
    *  repair is not this repo's to make — and while it holds, the gate can resume nothing it
    *  suspended, so `band_owned_offline` is a floor. Null, not false, when the roster cannot
-   *  be read at all. */
+   *  be read at all.
+   *
+   *  AND READ `band_gate_blind_runs`, NOT `band_gate_idle_runs`, AS HOW LONG THIS HAS GONE
+   *  ON (2026-12-15). The idle streak counts consecutive runs that gave THE SAME ANSWER, so
+   *  any run that answered differently ends it — including a run that answered nothing at
+   *  all because it crashed. One crash therefore resets the field a reader opens to size an
+   *  outage, and the reset reads as a fresh fault rather than an old one. It did on this
+   *  cycle's own snapshot: `band_gate_idle_runs: 3` was published about a gate whose last
+   *  judgement of anybody was 2026-11-30T18:06:32Z — 350 consecutive hourly runs earlier,
+   *  more than two weeks — because the run at 2026-12-15T05:05Z died inside InboxKit's
+   *  warmup list on `HTTP Error 522` and dropped a Python traceback into the log. Two
+   *  wordings and one crash sit in those 350 runs, and any of the three ends the reason
+   *  streak. It is literally true under its own definition
+   *  and the definition is not what the question wants, which is the 2026-11-04 lesson (the
+   *  condensed key answers a different question than the reader is asking) in the field that
+   *  shipped to end this very outage's invisibility.
+   *
+   *  `band_gate_blind_runs` is how many consecutive runs ending at the newest one failed to
+   *  band a single mailbox, whatever each of them said about it — so a crash, a changed
+   *  wording and a new cause all extend it instead of hiding it. It is the floor on the age
+   *  of the outage and it cannot be reset by one bad hour. `band_gate_idle_runs` keeps its
+   *  stricter meaning beside it, because a change of REASON is worth seeing too; when the
+   *  two disagree, something other than the stated cause happened in between.
+   *  `band_gate_crashed_runs` is how many of the blind runs produced no verdict at all,
+   *  which is what makes that disagreement readable rather than a mystery. All three are
+   *  null when the gate's log cannot be read: unknown, and NOT a gate with fresh numbers. */
   band_gate_age_hours: number | null;
   band_gate_stale: boolean | null;
   band_gate_judged_nobody: boolean | null;
   band_gate_idle_reason: string | null;
   band_gate_idle_runs: number | null;
+  band_gate_blind_runs: number | null;
+  band_gate_crashed_runs: number | null;
   /** The band gate's OWN day-over-day move, read from its own retained run history
    *  (2026-10-18). Needed because on a non-sending day there is no plan, so `band_normal`
    *  is the only live fleet number — and the only prior number beside it was
@@ -1027,6 +1054,8 @@ const NO_FLEET: FleetFacts = {
   band_gate_judged_nobody: null,
   band_gate_idle_reason: null,
   band_gate_idle_runs: null,
+  band_gate_blind_runs: null,
+  band_gate_crashed_runs: null,
   band_prev_at: null,
   band_normal_prev: null,
   band_watch_prev: null,
@@ -1159,41 +1188,79 @@ export function inboxGateFacts(raw: unknown, adopted: Record<string, string[]> =
  *  nothing reading it, while 85 mailboxes the gate holds suspended sat outside its roster.
  *  Which is the 2026-12-12 fault one shape over: a gate judging nobody must name itself,
  *  however it chooses to say so. So a bands line whose three counts are all zero is a run
- *  that judged nobody, and the reason is its first line that is not the summary. */
-export function bandGateIdle(log: string | null): { reason: string | null; runs: number | null } {
-  if (!log || typeof log !== 'string') return { reason: null, runs: null };
+ *  that judged nobody, and the reason is its first line that is not the summary.
+ *
+ *  AND A RUN THAT CRASHED ANSWERED NOTHING, SO IT MUST NOT END THE OUTAGE (2026-12-15).
+ *  `runs` only ever counted runs giving the SAME reason, so one run that said something
+ *  else cut it short — and a run that said nothing at all because it died mid-way says
+ *  something else by definition. On 2026-12-15 the 05:05Z run raised `HTTP Error 522` out
+ *  of InboxKit's warmup list and spilled a Python traceback into the log; `why()` read the
+ *  first traceback line, which is not the InboxKit wording, so `runs` published 3 about a
+ *  gate whose last judgement of anybody was 2026-11-30T18:06:32Z — 350 consecutive runs
+ *  earlier, holding two different wordings and that one crash. `blind` is the
+ *  number that answers the question actually being asked: consecutive runs ending at the
+ *  newest that banded NOBODY, whatever each said about it, which no single bad hour can
+ *  reset. `crashed` is how many of those produced no verdict at all and is what explains a
+ *  `blind` far above `runs`. `runs` keeps its strict meaning, because a change of cause is
+ *  worth seeing — the two are reported side by side rather than one replacing the other. */
+export function bandGateIdle(
+  log: string | null,
+): { reason: string | null; runs: number | null; blind: number | null; crashed: number | null } {
+  if (!log || typeof log !== 'string') return { reason: null, runs: null, blind: null, crashed: null };
   const lines = log.split('\n').map((l) => l.trim()).filter(Boolean);
-  // Oldest first in the file, so build the runs in order and read from the end.
-  const runs: string[][] = [];
+  // Oldest first in the file, so build the runs in order and read from the end. The
+  // timestamp prefix is kept as a flag, not just stripped: the gate writes every line of
+  // its own with one, and a Python traceback goes to the same file without one, so its
+  // absence is the only honest way to tell a run that DIED from a run that reported a
+  // reason and no bands line (which is the ordinary pre-2026-12-13 idle shape).
+  const runs: Array<Array<{ body: string; stamped: boolean }>> = [];
   for (const line of lines) {
+    const stamped = /^\[[^\]]*\]\s*/.test(line);
     const body = line.replace(/^\[[^\]]*\]\s*/, '');
-    if (/^start\b/.test(body)) runs.push([]);
-    else if (runs.length) runs[runs.length - 1]!.push(body);
+    if (stamped && /^start\b/.test(body)) runs.push([]);
+    else if (runs.length) runs[runs.length - 1]!.push({ body, stamped });
   }
-  if (!runs.length) return { reason: null, runs: null };
+  if (!runs.length) return { reason: null, runs: null, blind: null, crashed: null };
   // Judged SOMEBODY: a bands summary covering at least one mailbox. An unparseable
   // summary counts as a judgement, because a wording this cannot read is unknown and
   // must never be reported as a gate that banded nobody.
-  const judged = (r: string[]) => r.some((l) => {
-    if (!/^bands:/.test(l)) return false;
-    const counts = [...l.matchAll(/(\d+)\s+(?:stop|watch|normal)\b/g)].map((m) => Number(m[1]));
+  type Run = Array<{ body: string; stamped: boolean }>;
+  const judged = (r: Run) => r.some(({ body }) => {
+    if (!/^bands:/.test(body)) return false;
+    const counts = [...body.matchAll(/(\d+)\s+(?:stop|watch|normal)\b/g)].map((m) => Number(m[1]));
     return counts.length < 3 || counts.some((n) => n > 0);
   });
   // The run's own answer: the first line that is not the bands summary, so a run that
   // printed a zero summary still reports the cause above it rather than the summary.
-  const why = (r: string[]) => r.find((l) => !/^bands:/.test(l)) ?? r[0] ?? null;
+  const why = (r: Run) => r.find(({ body }) => !/^bands:/.test(body))?.body ?? r[0]?.body ?? null;
+  // A run that wrote not one line of its own after starting never reported anything: it
+  // went down. Everything in it came from somewhere else, which in practice is a traceback.
+  const died = (r: Run) => !r.some(({ stamped }) => stamped);
   const newest = runs[runs.length - 1]!;
   // A newest run still in flight has no lines yet; that is not an idle verdict.
-  if (judged(newest) || newest.length === 0) return { reason: null, runs: null };
+  if (judged(newest) || newest.length === 0) return { reason: null, runs: null, blind: null, crashed: null };
   const reason = why(newest);
-  if (reason === null) return { reason: null, runs: null };
+  if (reason === null) return { reason: null, runs: null, blind: null, crashed: null };
   let streak = 0;
+  let blind = 0;
+  let crashed = 0;
+  // Walked once, because the two streaks share a start and differ only in what ends them:
+  // `streak` stops at the first run that answered anything else, `blind` runs on until a
+  // run actually bands a mailbox.
   for (let i = runs.length - 1; i >= 0; i -= 1) {
     const r = runs[i]!;
-    if (judged(r) || r.length === 0 || why(r) !== reason) break;
-    streak += 1;
+    if (judged(r)) break;
+    // An empty run is still in flight rather than finished, so it ends both counts —
+    // measuring an outage through a run that has not reported yet would be a guess.
+    if (r.length === 0) break;
+    const sameReason = why(r) === reason;
+    // Named rather than skipped, so a `blind` above `runs` is explained and not mistaken
+    // for a bug in one of them.
+    if (died(r)) crashed += 1;
+    blind += 1;
+    if (sameReason && blind === streak + 1) streak += 1;
   }
-  return { reason: reason.slice(0, 160), runs: streak };
+  return { reason: reason.slice(0, 160), runs: streak, blind, crashed };
 }
 
 /** The band gate's own state file (automator/state/inbox-health.json). Pure, so the
@@ -1695,6 +1762,8 @@ export function fleetFacts(
     band_gate_judged_nobody: band.band_gate_judged_nobody,
     band_gate_idle_reason: bandIdle.reason,
     band_gate_idle_runs: bandIdle.runs,
+    band_gate_blind_runs: bandIdle.blind,
+    band_gate_crashed_runs: bandIdle.crashed,
     band_prev_at: band.band_prev_at,
     band_normal_prev: band.band_normal_prev,
     band_watch_prev: band.band_watch_prev,

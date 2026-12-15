@@ -2783,6 +2783,58 @@ ok('a bands wording this cannot read counts as a judgement, never as nobody',
   })(),
   [null, null]);
 
+// A RUN THAT CRASHED ANSWERED NOTHING, SO IT MUST NOT END THE OUTAGE (2026-12-15). The
+// reason streak stops at the first run that said something else, and a run that died
+// mid-way says something else by definition. On 2026-12-15 the 05:05Z run raised
+// `HTTP Error 522` out of InboxKit's warmup list and spilled a Python traceback into the
+// log, so `runs` published 3 about a gate that had banded nobody for 56 consecutive runs.
+// The traceback below is the real one, trimmed.
+const BAND_LOG_CRASH = [
+  '[2026-12-15T03:05:21Z] start [LIVE]',
+  '[2026-12-15T03:05:23Z] InboxKit: 30 warmup subscriptions, 0 of them SmartLead sending accounts (124 SmartLead accounts have no warmup record)',
+  '[2026-12-15T03:05:23Z] bands: 0 stop, 0 watch, 0 normal; changes: 0 to stop, 0 to watch, 0 back to normal; actions 0 done, 0 failed',
+  '[2026-12-15T04:05:19Z] start [LIVE]',
+  '[2026-12-15T04:05:21Z] InboxKit: 30 warmup subscriptions, 0 of them SmartLead sending accounts (124 SmartLead accounts have no warmup record)',
+  '[2026-12-15T04:05:21Z] bands: 0 stop, 0 watch, 0 normal; changes: 0 to stop, 0 to watch, 0 back to normal; actions 0 done, 0 failed',
+  '[2026-12-15T05:05:18Z] start [LIVE]',
+  'Traceback (most recent call last):',
+  '  File "/home/casey/repos/automator/scripts/inbox-health.py", line 106, in ik',
+  'urllib.error.HTTPError: HTTP Error 522: <none>',
+  '[2026-12-15T06:05:20Z] start [LIVE]',
+  '[2026-12-15T06:05:22Z] InboxKit: 30 warmup subscriptions, 0 of them SmartLead sending accounts (124 SmartLead accounts have no warmup record)',
+  '[2026-12-15T06:05:22Z] bands: 0 stop, 0 watch, 0 normal; changes: 0 to stop, 0 to watch, 0 back to normal; actions 0 done, 0 failed',
+].join('\n');
+ok('a crash in the middle resets the reason streak and NOT the blind streak',
+  (() => {
+    const i = bandGateIdle(BAND_LOG_CRASH);
+    // One run since the crash gave the newest reason; four in a row banded nobody; one of
+    // those four produced no verdict at all, which is what explains the gap.
+    return [i.runs, i.blind, i.crashed];
+  })(),
+  [1, 4, 1]);
+ok('a run that reported a DIFFERENT reason is blind but was never a crash',
+  (() => {
+    // BAND_LOG_ZERO opens with the pre-12-13 idle shape: a reason line, no bands line, no
+    // crash. All three runs banded nobody, two of them for the newest reason, none died.
+    const i = bandGateIdle(BAND_LOG_ZERO);
+    return [i.runs, i.blind, i.crashed];
+  })(),
+  [2, 3, 0]);
+ok('the blind streak still stops at a run that really banded a mailbox',
+  (() => {
+    const i = bandGateIdle(`${BAND_LOG_IDLE}\n${BAND_LOG_CRASH}`);
+    // BAND_LOG_IDLE opens with a run that banded 28 mailboxes, and everything after it is
+    // blind: 2 idle + 3 zero-bands + 1 crash = 6, whatever each of them said.
+    return [i.runs, i.blind, i.crashed];
+  })(),
+  [1, 6, 1]);
+ok('an unreadable log leaves all three unknown, not zero',
+  (() => {
+    const i = bandGateIdle(null);
+    return [i.runs, i.blind, i.crashed];
+  })(),
+  [null, null, null]);
+
 // The 2026-10-16 fault itself: a delta across a 12-hour gap, on a plan written after the
 // push. The numbers are real.
 const REPLAN = siegePlanFacts({
