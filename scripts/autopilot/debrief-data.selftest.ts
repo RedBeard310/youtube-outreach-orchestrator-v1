@@ -1,6 +1,6 @@
 import { apifyTickFacts, bulkRewriteShape, reviewStatusMoves, bandGateFacts, bandGateIdle, condenseInboxReason, condenseWriterSkip, notLiveReasonMoves, notLiveReasonTally, splitInboxReasons, fleetFacts, inboxGateFacts, apifyBatchFacts, apifyIdleCause, apifyLedgerLine, apifyCycleExpired, NO_PUSH_OUTCOME, normalizePushReason, offerFromBatchId, openRouterRunwayAlarm, OPENROUTER_RATE_MAX_AGE_H, siegeApprovedLeadIds, siegePlanLeadIds, siegePushOutcome, classifyKeyProbe, cyclePacificDay, costWindows, enrichmentChainFacts, enrichmentChainState, isSendingDay, perEnrichedLeadCost, PER_LEAD_SAMPLE_FLOOR, projectRecoveryBudget, MAX_MISSING_DEBRIEFS, missingDebriefs, agentReportedError, debriefOutageAlarm, NO_UNIT, timerSwitch, pushRunVerdict, siegeRunAlarm, unitStartedAt, sendPlanHealth, siegePlanFacts, followupReserveRate, summarizeSendLines, isVerifiedOrBeyond, laneYield, priorAdvanceSource, priorSeedsAdvanced, priorSeedsWalked, reconcileAdvanced, sessionSeedsAdvanced, sessionStartMs, walkRateTrend } from './debrief-data.ts';
 import { lostCohort, replyLaneFacts } from './debrief-data.ts';
-import { aggregateCollectPasses, collectPasses } from '../../src/recovery/bloodhound-lane.ts';
+import { aggregateCollectPasses, collectPasses, trailingTruncatedCollectPasses } from '../../src/recovery/bloodhound-lane.ts';
 import { MAX_SHELF_STRANDED_IDS, recoveredTally, shelfTally, type ShelfRow } from '../../src/db.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -3308,6 +3308,24 @@ ok('a one-pass cycle reads as that pass',
   (() => { const a = aggregateCollectPasses([twoPasses[1]!])!;
     return [a.passes_measured, a.top_fault_condition_count, a.newest_pass_error_share_pct]; })(),
   [1, 33, 100]);
+
+// trailingTruncatedCollectPasses — a pass that started and never finished (2026-12-16).
+// The 12-16 cycle dispatched three passes, the 01:01Z one was cut off, and the roll-up
+// reached back into the 12-15 window for a third block without saying so.
+ok('a clean log ends on a summary, so nothing is truncated',
+  trailingTruncatedCollectPasses(COLLECT_LOG), 0);
+const HEADER = 'Bloodhound: 150 leads (needs_contact), 13 methods, concurrency=8, dryRun=false, no paid calls';
+ok('one pass mid-flight',
+  trailingTruncatedCollectPasses([COLLECT_LOG, HEADER, '[recAbc] "A" site=https://a.com +0 pts'].join('\n')), 1);
+// The 12-16 shape: one cut off, one still running behind it.
+ok('a cut-off pass and a mid-flight one count two',
+  trailingTruncatedCollectPasses([COLLECT_LOG, HEADER, '[recAbc] "A" site=https://a.com +0 pts', HEADER].join('\n')),
+  2);
+// Only the tail counts: a truncation further back has its lines absorbed by the next
+// block, which is a different fault, and cannot distort a 24-hour window.
+ok('a truncation before a later summary is not counted',
+  trailingTruncatedCollectPasses([HEADER, HEADER, 'Collected 1 contact points from 1/150 leads.'].join('\n')), 0);
+ok('an empty log is not a truncated pass', trailingTruncatedCollectPasses(''), 0);
 
 // replyLaneFacts — the reply lane (2026-11-14). The log interleaves concurrent invocations
 // and re-reads whatever is still queued every two minutes, so the whole point is that a

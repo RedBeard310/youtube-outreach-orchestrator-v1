@@ -1715,6 +1715,49 @@ export function parseRedirectGate(line: string): RedirectGate | null {
   };
 }
 
+/**
+ * Passes at the END of a collect log that started and never printed a summary
+ * line: the newest one is usually still running, and any before it was cut off.
+ *
+ * WHY THIS EXISTS (2026-12-16). `collectPasses()` above counts COMPLETED passes
+ * and a truncated one leaves no readable block at all, so it does not shrink the
+ * list — it just is not in it. The cycle roll-up asks for "the newest N passes"
+ * where N is how many the lane dispatched inside the window, and a truncated
+ * in-window pass therefore makes that slice reach one pass FURTHER BACK, into
+ * the previous cycle, with nothing saying so. `passes_measured` is the field
+ * built to show exactly that gap and it read 3 of 3 dispatched.
+ *
+ * It had already misreported a day. On 2026-12-16 the lane dispatched three
+ * passes inside the window (11:01Z, 18:01Z, 01:01Z) and the 01:01Z one was cut
+ * off after filing 3 contact points on 3 leads: the snapshot published 5 points
+ * on 2 people of 450 leads walked, while the lead table held 8 points on 5
+ * people for the same window. The three passes it measured were 18:01Z, 11:01Z
+ * and 05:00Z — and 05:00Z sat inside the 12-15 window, so one pass was counted
+ * in two consecutive mornings' reports while a real one was dropped from both.
+ * The lane itself knew: it logged `rewound: true, reason:
+ * previous_pass_truncated` at the next tick and re-walked the batch.
+ *
+ * Counted from the end rather than across the whole log on purpose. A truncated
+ * pass in the MIDDLE of a log has its lead lines absorbed into the next pass's
+ * block by the parser, which is a different fault with a different repair, and
+ * the only truncation that can distort a 24-hour window is a recent one. The
+ * caller subtracts the dispatches that happened AFTER the window, because the
+ * lane dispatches at :01 and the debrief reads at :20, so the newest pass is
+ * nearly always mid-flight and is nobody's loss.
+ */
+export function trailingTruncatedCollectPasses(logText: string): number {
+  const SUMMARY = /^Collected \d+ contact points from \d+\/\d+ leads\.$/;
+  const HEADER = /^Bloodhound: \d+ leads? \(/;
+  let n = 0;
+  const lines = logText.split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]!.trim();
+    if (SUMMARY.test(line)) break;
+    if (HEADER.test(line)) n++;
+  }
+  return n;
+}
+
 /** Every COMPLETED pass in a collect log, oldest first. A pass still running has
  *  written no summary line yet and is deliberately not counted. */
 export function collectPasses(logText: string, minSample = 30): CollectPass[] {

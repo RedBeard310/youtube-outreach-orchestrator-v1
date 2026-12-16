@@ -34,6 +34,7 @@ import {
   loadState,
   methodProduction,
   noSiteCause,
+  trailingTruncatedCollectPasses,
 } from '../../src/recovery/bloodhound-lane.ts';
 import { summarizeToday, pacificDate } from './burn-ledger.js';
 
@@ -7349,15 +7350,51 @@ async function main(): Promise<void> {
         // was fine. `site` is the same reading over every pass of the window, from the
         // same function the alarm uses — read `worst_no_site_pct` and `worst_cause`
         // first, and `passes_collapsed` before calling a healthy cycle rate healthy.
+        //
+        // AND A TRUNCATED PASS PULLED THE WINDOW BACK INTO YESTERDAY (2026-12-16).
+        // `passes_dispatched` is counted off the lane's dispatch log and the slice
+        // takes the newest N COMPLETED passes, so the two agree only while every
+        // dispatched pass finished. A cut-off pass writes no summary and is simply
+        // not in the list, so the slice reached one pass further back — and
+        // `passes_measured`, the field built to show that gap, read 3 of 3.
+        // This cycle the lane dispatched at 11:01Z, 18:01Z and 01:01Z, the 01:01Z
+        // pass was cut off after filing 3 points on 3 leads, and this block
+        // published 5 points on 2 people of 450 leads against 8 points on 5 people
+        // in the lead table. The pass it reached back for ran at 05:00Z, inside the
+        // 12-15 window, so one pass was measured in two mornings' reports and a real
+        // one was dropped from both.
+        //
+        // Three corrections, all in the count of what the window holds:
+        // `passes_truncated` is dispatches the log cannot supply a block for (the
+        // lane's own `previous_pass_truncated` rewind is the same event seen from
+        // the other side), the slice is bounded by dispatched MINUS truncated so it
+        // can no longer step outside the cycle, and a dispatch that never started a
+        // pass is no longer counted as one: a rewind notice, a
+        // `previous_still_running` skip and a `rewind_cap_reached` all log
+        // `bloodhound_collect` with no `leads`, and every one of them used to widen
+        // the window by a pass. `passes_from_prior_cycle` is what is left when the
+        // log holds fewer in-window blocks than the window needs, which keeps the
+        // roll-up readable rather than null while saying it is not all today's.
         cycle: (() => {
           if (passes.length === 0) return null;
-          const dispatched = cycleCampaignEvents(sinceISO, untilISO)
-            .filter((e) => e.event === 'bloodhound_collect').length;
-          const want = Math.max(1, Math.min(dispatched || 1, passes.length));
+          const started = (evs: Array<Record<string, unknown>>) => evs
+            .filter((e) => e.event === 'bloodhound_collect' && typeof e.leads === 'number').length;
+          const dispatched = started(cycleCampaignEvents(sinceISO, untilISO));
+          // The lane dispatches at :01 and this runs at :20, so the newest pass is
+          // nearly always mid-flight. Those are nobody's loss and must not be read
+          // as a truncation inside the window.
+          const afterWindow = started(cycleCampaignEvents(untilISO, '9999-12-31T23:59:59.999Z'));
+          const truncated = Math.max(
+            0,
+            trailingTruncatedCollectPasses(text) - afterWindow,
+          );
+          const want = Math.max(1, Math.min(Math.max(1, dispatched - truncated), passes.length));
           const agg = aggregateCollectPasses(passes.slice(-want));
           return agg === null ? null : {
             passes_dispatched: dispatched,
+            passes_truncated: truncated,
             ...agg,
+            passes_from_prior_cycle: Math.max(0, want - Math.max(0, dispatched - truncated)),
             site: collectCycleSiteResolution(text, want),
           };
         })(),
