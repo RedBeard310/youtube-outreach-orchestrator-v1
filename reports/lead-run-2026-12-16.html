@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lead Run Debrief 2026-12-16</title>
+<style>
+  :root {
+    --bg: #f4f6f8; --panel: #ffffff; --panel-2: #eef2f5; --ink: #16202a; --ink-soft: #4a5b69;
+    --line: #d8e0e6; --teal: #0d7d7d; --teal-soft: #0d7d7d22; --amber: #b8760a; --amber-soft: #b8760a1a;
+    --red: #b23b3b; --red-soft: #b23b3b18; --good: #1f8a5b; --shadow: 0 1px 2px #16202a0d, 0 8px 24px #16202a0a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e141a; --panel: #161f28; --panel-2: #1c2731; --ink: #e7edf2; --ink-soft: #9fb0bd;
+      --line: #263442; --teal: #3fc3c3; --teal-soft: #3fc3c31f; --amber: #e0a94a; --amber-soft: #e0a94a1c;
+      --red: #e07a7a; --red-soft: #e07a7a1c; --good: #55c48c; --shadow: 0 1px 2px #0006, 0 10px 30px #0004;
+    }
+  }
+  :root[data-theme="light"] {
+    --bg: #f4f6f8; --panel: #ffffff; --panel-2: #eef2f5; --ink: #16202a; --ink-soft: #4a5b69;
+    --line: #d8e0e6; --teal: #0d7d7d; --teal-soft: #0d7d7d22; --amber: #b8760a; --amber-soft: #b8760a1a;
+    --red: #b23b3b; --red-soft: #b23b3b18; --good: #1f8a5b; --shadow: 0 1px 2px #16202a0d, 0 8px 24px #16202a0a;
+  }
+  :root[data-theme="dark"] {
+    --bg: #0e141a; --panel: #161f28; --panel-2: #1c2731; --ink: #e7edf2; --ink-soft: #9fb0bd;
+    --line: #263442; --teal: #3fc3c3; --teal-soft: #3fc3c31f; --amber: #e0a94a; --amber-soft: #e0a94a1c;
+    --red: #e07a7a; --red-soft: #e07a7a1c; --good: #55c48c; --shadow: 0 1px 2px #0006, 0 10px 30px #0004;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 940px; margin: 0 auto; padding: 40px 22px 80px; }
+  .eyebrow { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); font-weight: 600; }
+  h1 { font-size: clamp(28px, 5vw, 40px); line-height: 1.12; margin: 10px 0 6px; text-wrap: balance; letter-spacing: -.02em; }
+  h2 { font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-soft); margin: 44px 0 16px; font-weight: 700; }
+  h3 { font-size: 18px; margin: 0 0 6px; letter-spacing: -.01em; }
+  p { margin: 0 0 14px; }
+  .lede { font-size: 18px; color: var(--ink-soft); max-width: 68ch; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--amber-soft); color: var(--amber); letter-spacing: .02em; }
+  .tag.red { background: var(--red-soft); color: var(--red); }
+  .tag.good { background: var(--teal-soft); color: var(--teal); }
+  .grid { display: grid; gap: 14px; }
+  .stats { grid-template-columns: repeat(4, 1fr); margin-top: 26px; }
+  @media (max-width: 720px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; box-shadow: var(--shadow); }
+  .stat .n { font-size: 30px; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .stat .l { font-size: 12.5px; color: var(--ink-soft); margin-top: 3px; }
+  .stat .s { font-size: 12px; margin-top: 8px; font-weight: 600; }
+  .up { color: var(--good); } .down { color: var(--red); } .warn { color: var(--amber); }
+  .accent-red { border-left: 3px solid var(--red); }
+  .accent-teal { border-left: 3px solid var(--teal); }
+  .accent-amber { border-left: 3px solid var(--amber); }
+
+  .strip { display: flex; align-items: flex-end; gap: 6px; height: 150px; padding: 14px 14px 10px; overflow-x: auto; }
+  .col { flex: 1 0 44px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; }
+  .bar { width: 100%; border-radius: 3px 3px 0 0; background: var(--teal); opacity: .9; }
+  .bar.zero { background: var(--line); height: 4px !important; }
+  .bar.bad { background: var(--amber); }
+  .bar.good { background: var(--good); }
+  .col .cap { font-size: 11px; color: var(--ink-soft); margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .col .vn { font-size: 12px; font-weight: 700; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-soft); padding: 0 14px 14px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+
+  .q { border-radius: 14px; padding: 20px 22px; margin-bottom: 14px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
+  .q .ask { font-size: 17px; font-weight: 700; color: var(--ink); margin-bottom: 10px; display: flex; gap: 10px; align-items: baseline; }
+  .q .ask .qn { color: var(--red); font-weight: 800; flex: 0 0 auto; }
+  .q p { color: var(--ink-soft); }
+  .q b { color: var(--ink); }
+  .pill { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--ink); background: var(--panel-2); padding: 1px 7px; border-radius: 6px; border: 1px solid var(--line); white-space: nowrap; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; background: var(--panel-2); padding: 1px 5px; border-radius: 5px; border: 1px solid var(--line); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+  th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); }
+  td .num { font-variant-numeric: tabular-nums; font-weight: 650; }
+  tr.total td { background: var(--panel-2); font-weight: 700; }
+  .fix td:first-child { color: var(--good); font-weight: 650; }
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); margin-bottom: 14px; }
+  ol.recs { padding-left: 0; list-style: none; counter-reset: r; margin: 0; }
+  ol.recs li { counter-increment: r; position: relative; padding: 14px 16px 14px 52px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px; box-shadow: var(--shadow); }
+  ol.recs li::before { content: counter(r); position: absolute; left: 14px; top: 14px; width: 26px; height: 26px; border-radius: 8px; background: var(--teal-soft); color: var(--teal); font-weight: 800; font-size: 14px; display: grid; place-items: center; }
+  ol.recs b { color: var(--ink); }
+  .foot { margin-top: 46px; padding: 16px 18px; border-radius: 12px; background: var(--amber-soft); border: 1px solid var(--line); font-size: 14px; color: var(--ink-soft); }
+  .foot b { color: var(--ink); }
+  .muted { color: var(--ink-soft); font-size: 13.5px; }
+  pre { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 14px; overflow-x: auto; font-size: 13px; line-height: 1.5; margin: 0 0 14px; }
+</style>
+
+<div class="wrap">
+
+  <div class="eyebrow">Lead Run Debrief &middot; YouTube outreach</div>
+  <h1>2026-12-16: yesterday's fix got a method its reach back, and a collect pass that died one lead short made this report count yesterday twice</h1>
+
+  <p class="lede">
+    The pipeline produced <b>8 contact points on 5 people and no email address</b>. Nobody
+    parked, nobody was emailed, and the lead book held at 158,223 rows for the fourth morning
+    with not one status change in it. Two things are worth knowing. The rate-limit fix shipped
+    yesterday worked, and it is measured: <b>45 refusals absorbed by waiting instead of thrown
+    away as faults</b>. And this report said 450 leads were walked when 300 were, because a
+    collect pass was cut off and the roll-up quietly filled the hole with a pass from the
+    previous cycle.
+  </p>
+
+  <p>
+    <span class="tag red">0 leads parked, the book flat to the row for a fourth day</span>
+    <span class="tag red">0 email addresses recovered</span>
+    <span class="tag">0 emails, outbound off by Casey's hand, 16th day</span>
+    <span class="tag good">0 fatal errors, no halt flag, $0 Anthropic</span>
+    <span class="tag good">yesterday's fix verified, 1 fix shipped</span>
+  </p>
+
+  <div class="grid stats">
+    <div class="card stat accent-amber">
+      <div class="n">8</div>
+      <div class="l">contact points, on 5 people</div>
+      <div class="s down">none of them an email address, so nobody parked</div>
+    </div>
+    <div class="card stat accent-teal">
+      <div class="n">45</div>
+      <div class="l">rate-limit refusals the new gate waited out</div>
+      <div class="s up">was 48 counted as faults in the pass before it</div>
+    </div>
+    <div class="card stat accent-red">
+      <div class="n">450</div>
+      <div class="l">leads this report said the lane walked</div>
+      <div class="s down">300 is the real figure, one pass was cut off</div>
+    </div>
+    <div class="card stat accent-teal">
+      <div class="n">4,867</div>
+      <div class="l">finished emails waiting on the shelf</div>
+      <div class="s">99.8% of the pool is bundled</div>
+    </div>
+  </div>
+
+  <h2>The shape of the day</h2>
+
+  <p>
+    Four mornings in a row the lead book has not changed by a single row. All nine
+    <code>review_status</code> buckets hold what they held twenty-four hours earlier: 129,855
+    below threshold, 8,533 unreviewed, 7,406 parked in <code>approved_hold</code>, 5,306 excluded
+    on niche, 2,866 in <code>needs_contact</code>, 1,845 approved, 1,343 with no host
+    identified, 1,063 rejected, 6 d100. Total 158,223, and the list of statuses that moved is
+    empty. The shelf matches: 4,867 finished emails ready to write, 2,527 stamped as loaded,
+    2,526 of those really emailed.
+  </p>
+
+  <p>
+    2026-12-15 was a Monday and the calendar called it a sending day. Nothing was sent, because
+    <code>siege-plan.timer</code> is switched off by Casey's command of 2026-11-30. That is the
+    sixteenth day. Nobody has been reached for the first time on any of the last eight. Discovery
+    is off by instruction too, so the recovery lane is the only thing that can move anything.
+  </p>
+
+  <p>
+    It moved a little. Eight contact points landed on five people, all from
+    <code>34-channel-page</code>, and <b>not one is an email address</b>. An address is the only
+    kind of contact point that flips a lead to <code>approved_hold</code>, so nobody parked and
+    the verify half had nothing to verify. Against 57 points and 13 addresses over the prior
+    week, this is a thin day on a book the lane has now walked top to bottom twenty-six times.
+  </p>
+
+  <p>
+    <b>Website resolution was clean and is not what held the day back.</b> Three passes resolved
+    sites normally: 13 leads of 450 with no website, <b>2.9%</b>, worst pass 4.0%, cause
+    <code>resolution_ok</code> on every one, zero collapsed. Brave was asked 17 times, refused
+    nothing, and returned 10 real candidate sites, of which 4 became a website and 6 were
+    refused by the ownership gate.
+  </p>
+
+  <h2>Yesterday's rate-limit fix, measured on the next three passes</h2>
+
+  <p>
+    Yesterday's number-three lever was one sentence: watch the next collect pass for the RDAP
+    line. <code>18-rdap</code> reads a domain's registration record from a free service that
+    allows about eight requests every ten seconds and states the wait in a header. The lane
+    called it eight-wide with no pacing, got refused, and counted each refusal as a fault. The
+    fix queues the requests one at a time and, on a refusal, holds the whole queue shut for
+    exactly the stated wait before asking again.
+  </p>
+
+  <div class="tablewrap">
+  <table>
+    <tr><th>Pass</th><th>RDAP refusals counted as faults</th><th>What the new gate reported</th></tr>
+    <tr>
+      <td>Before the fix deployed<br><span class="muted">257 method errors</span></td>
+      <td><span class="num">48</span>, the largest single cause of that pass, 19% of its errors</td>
+      <td>Nothing. The gate did not exist yet.</td>
+    </tr>
+    <tr class="fix">
+      <td>First pass after<br><span class="muted">194 method errors</span></td>
+      <td><span class="num">0</span></td>
+      <td>Obeyed 27 refusals, held the window shut for 139 seconds,
+        <b>0 leads still unread</b> after three attempts.</td>
+    </tr>
+    <tr class="fix">
+      <td>Second pass after<br><span class="muted">172 method errors</span></td>
+      <td><span class="num">0</span></td>
+      <td>Obeyed 18 refusals, held the window shut for 212 seconds,
+        <b>2 leads still unread</b> after three attempts.</td>
+    </tr>
+  </table>
+  </div>
+
+  <p>
+    So 45 refusals that used to be thrown away as faults are now waits, and all but two of the
+    leads behind them were read. The method has filed 425 contact points in its life and it has
+    about a quarter of its reach back, for nothing, on a service that takes no key.
+  </p>
+
+  <h2>623 method errors to produce eight contact points</h2>
+
+  <div class="tablewrap">
+  <table>
+    <tr><th>What went wrong</th><th>Count</th><th>Share</th><th>Whose problem</th></tr>
+    <tr>
+      <td>cross-domain redirect</td>
+      <td><span class="num">220</span></td><td><span class="num">35%</span></td>
+      <td><b>Nobody's.</b> The ownership gate refusing to follow a link-in-bio or a redirector.
+        It is deliberate and it leads this table most mornings. One refused hop on one lead
+        prints a fault under each of the nine methods that start from the website.</td>
+    </tr>
+    <tr>
+      <td>fetch failed</td>
+      <td><span class="num">101</span></td><td><span class="num">16%</span></td>
+      <td>The web being the web: creator sites that no longer answer.</td>
+    </tr>
+    <tr>
+      <td><code>18-rdap</code> rate-limited</td>
+      <td><span class="num">48</span></td><td><span class="num">8%</span></td>
+      <td><b>Was ours.</b> All 48 are from the one pass that ran before yesterday's fix
+        deployed. Zero in the two passes after it.</td>
+    </tr>
+    <tr>
+      <td>HTTP with no body</td>
+      <td><span class="num">21</span></td><td><span class="num">3%</span></td>
+      <td>Misconfigured hosts.</td>
+    </tr>
+  </table>
+  </div>
+
+  <h2>The three questions</h2>
+
+  <div class="q">
+    <div class="ask"><span class="qn">1</span><span>What did the day actually produce?</span></div>
+    <p>
+      <b>Five people gained a contact point between them, eight points in total, and not one is
+      an email address.</b> Nobody parked, nobody was emailed, nobody was enriched, no channel
+      was found, and all nine status buckets in the lead book ended the cycle holding exactly
+      what they started with, for the fourth day running. No fatal errors, no halt flag, $0 on
+      the Anthropic side and about one and a half cents across the whole OpenRouter account.
+    </p>
+  </div>
+
+  <div class="q">
+    <div class="ask"><span class="qn">2</span><span>What limited it?</span></div>
+    <p>
+      <b>Two human decisions and a book on its twenty-sixth lap.</b> Outbound has been off for
+      sixteen days and Apify is capped, both by Casey. The lane's own book is a full re-walk,
+      which no repair changes: the methods found 1,750 contact points across the measured passes
+      and 1,745 of them were already on file. What is new today is smaller and fixable, and it
+      is in the measuring rather than the pipeline: <b>a collect pass died one lead short of its
+      batch</b>, and this report filled the gap with a pass from the day before instead of
+      saying so.
+    </p>
+  </div>
+
+  <div class="q">
+    <div class="ask"><span class="qn">3</span><span>What is worth fixing from here?</span></div>
+    <p>
+      <b>One thing in how this report reads itself, and one thing to watch tomorrow.</b> The
+      mailbox fleet is still the most serious item on the board and still lives outside the five
+      repos this agent may edit. Today's fix stops a cut-off pass from borrowing yesterday's
+      numbers. What the fix does not answer is why two passes in a row stopped one lead short,
+      which is the first thing to look at next cycle.
+    </p>
+  </div>
+
+  <h2>What broke, and what is fixed</h2>
+
+  <div class="tablewrap">
+  <table>
+    <tr><th>Commit</th><th>The fault</th><th>The repair</th></tr>
+    <tr class="fix">
+      <td>7b7d597<br><span class="muted">orchestrator</span></td>
+      <td><b>A pass that was cut off made the window reach back into yesterday, and the field
+        built to show that gap said there was none.</b> The cycle roll-up asks for the newest N
+        collect passes, where N is how many the lane dispatched inside the window. A pass that
+        gets cut off writes no summary line, so it is not in the list of completed passes, and
+        the slice therefore steps one pass further back. The lane dispatched three passes inside
+        this window, at 11:01Z, 18:01Z and 01:01Z, and the 01:01Z one was cut off after filing
+        3 contact points on 3 leads. This report published <b>5 points on 2 people of 450 leads
+        walked</b>, while the lead table holds <b>8 points on 5 people</b> for the same
+        twenty-four hours. The third pass it measured ran at 05:00Z on 12-15, inside yesterday's
+        window, so one pass was counted in two consecutive mornings' reports while a real one
+        was dropped from both. <code>passes_measured</code> read 3 of 3 dispatched. The lane
+        itself knew: at the next tick it logged <code>rewound: true, reason:
+        previous_pass_truncated</code> and put the cursor back.</td>
+      <td>Three corrections, all in the count of what the window holds.
+        <code>passes_truncated</code> is the dispatches the log cannot supply a block for. The
+        slice is bounded by dispatched minus truncated, so it can no longer step outside the
+        cycle. And a dispatch that never started a pass is no longer counted as one: a rewind
+        notice, a <code>previous_still_running</code> skip and a <code>rewind_cap_reached</code>
+        all write a <code>bloodhound_collect</code> line with no lead count, and each of them
+        used to widen the window by a pass.
+        <br><br>
+        The truncated count is read from the END of the log only, and the dispatches that
+        happened after the cycle closed are subtracted first. The lane dispatches at :01 and
+        this report runs at :20, so the newest pass is nearly always mid-flight, and counting
+        that as a loss would drop a real pass every single morning.
+        <code>passes_from_prior_cycle</code> says when the log holds fewer in-window blocks than
+        the window needs, which keeps the roll-up readable instead of null while saying it is
+        not all today's.
+        <br><br>
+        <b>Verified against this cycle's real log: 2 passes measured of 3 dispatched, 1
+        truncated, 0 from the prior cycle, 300 leads instead of 450</b>, and the site reading
+        drops the 05:00Z pass that belonged to yesterday. 510 selftest assertions green (6 new),
+        the lane's own test file green, typecheck clean. No lead is filed differently and no lane
+        behaves differently.</td>
+    </tr>
+  </table>
+  </div>
+
+  <h2>Found, not fixed: two passes stopped one lead short</h2>
+
+  <p>
+    Both cut-off passes got through <b>149 of their 150 leads</b> and then stopped, with no
+    summary line, no footer, and no error of any kind in the log. Each had been running about
+    nine minutes, which is roughly a full pass. The lane caught the first one and re-walked its
+    batch, which is the machinery working. The limit on that machinery is what makes this worth
+    watching: it will rewind <b>three</b> times in a row and then advance over the batch blind,
+    and the counter now sits at <b>1 of 3</b>. Nothing is stranded yet and the cause is not in
+    hand. The two things that changed yesterday are the RDAP queue, which now holds a pass open
+    for up to 212 seconds of waiting, and nothing else.
+  </p>
+
+  <h2>What is still running, checked unit by unit</h2>
+
+  <div class="tablewrap">
+  <table>
+    <tr><th>Lane</th><th>State</th><th>What it did this cycle</th></tr>
+    <tr>
+      <td>Recovery lane<br><span class="muted">recovery-lane.timer</span></td>
+      <td>on</td>
+      <td><span class="num">8</span> contact points on <span class="num">5</span> people,
+        <span class="num">0</span> of them email addresses, all of it this lane's own work and
+        all of it from <code>34-channel-page</code>. Three passes dispatched, two measurable,
+        <span class="num">300</span> leads read, lap <span class="num">26</span> of a
+        <span class="num">1,745</span> book, <span class="num">100%</span> of it a re-walk.
+        <span class="num">1,745</span> of <span class="num">1,750</span> findings were already on
+        file. Stranded flat at <span class="num">3</span>, so the selector gap closed in
+        September is still closed. The verify half skipped every tick on
+        <code>no_pending_email_points</code>, correctly: no address was recovered to verify.</td>
+    </tr>
+    <tr>
+      <td>Enrichment chain<br><span class="muted">backfill-chain.service</span></td>
+      <td>on</td>
+      <td><span class="num">0</span> batches, <code>idling_no_inflow</code>, unit active and
+        correct: the pool is <span class="num">99.8%</span> bundled, so there is nothing to
+        enrich. Last log line 1.3 hours old.</td>
+    </tr>
+    <tr>
+      <td>Apify endspec<br><span class="muted">apify-endspec.timer</span></td>
+      <td>on, stopped on purpose</td>
+      <td>Skipped every tick, <span class="num">47</span> consecutive now, on the halt flag Casey
+        ordered on 2026-12-08 to cap December near the $19 plan credit. No batch in
+        <span class="num">34</span> days, and its candidate book answered dry for 34 ticks before
+        the flag existed, so the flag is not what stands between this lane and work.</td>
+    </tr>
+    <tr>
+      <td>Mailbox fleet<br><span class="muted">inbox-health.timer</span></td>
+      <td>firing, judging nobody</td>
+      <td>Fired every hour and banded <span class="num">0</span> mailboxes of a
+        <span class="num">0</span>-mailbox roster, for the <span class="num">374th</span>
+        consecutive run. InboxKit holds <span class="num">30</span> warmup subscriptions, not one
+        of them a SmartLead sending account, against <span class="num">124</span> SmartLead
+        accounts with no warmup record. All <span class="num">85</span> suspensions the gate owns
+        sit outside its roster, so it can resume none of them. Lives in automator and InboxKit,
+        which this agent may not edit.</td>
+    </tr>
+    <tr>
+      <td>Reply lane<br><span class="muted">smartlead-auto-reply.timer</span></td>
+      <td>off by instruction</td>
+      <td><span class="num">0</span> runs, unit disabled. Same 11-30 command that stopped the
+        sending timer.</td>
+    </tr>
+    <tr>
+      <td>Discovery<br><span class="muted">all sweeps</span></td>
+      <td>off by instruction</td>
+      <td><span class="num">0</span> sessions, <span class="num">0</span> passes,
+        <span class="num">0</span> channels. The intended state since 2026-09-08 and not reported
+        here as a fault.</td>
+    </tr>
+    <tr>
+      <td>YouTube keys<br><span class="muted">shared env bank</span></td>
+      <td>steady</td>
+      <td><span class="num">15</span> of <span class="num">66</span> working,
+        <span class="num">50</span> over quota, <span class="num">1</span> blocked. Settled on
+        2026-09-16: the quota on 50 projects was cut, so this is the real pool and not a pool to
+        top up. Nothing needs it while discovery is paused.</td>
+    </tr>
+  </table>
+  </div>
+
+  <h2>People reached for the first time ever, by Pacific day</h2>
+
+  <div class="card" style="padding:0">
+    <div class="strip">
+      <div class="col"><div class="vn">0</div><div class="bar zero"></div><div class="cap">12-08</div></div>
+      <div class="col"><div class="vn">0</div><div class="bar zero"></div><div class="cap">12-09</div></div>
+      <div class="col"><div class="vn">0</div><div class="bar zero"></div><div class="cap">12-10</div></div>
+      <div class="col"><div class="vn">0</div><div class="bar zero"></div><div class="cap">12-11</div></div>
+      <div class="col"><div class="vn">0</div><div class="bar zero"></div><div class="cap">12-12</div></div>
+      <div class="col"><div class="vn">0</div><div class="bar zero"></div><div class="cap">12-13</div></div>
+      <div class="col"><div class="vn">0</div><div class="bar zero"></div><div class="cap">12-14</div></div>
+      <div class="col"><div class="vn">0</div><div class="bar zero"></div><div class="cap">12-15</div></div>
+    </div>
+    <div class="legend">
+      <span><span class="dot" style="background:var(--line)"></span>nobody new that day</span>
+      <span>Eight days, <b>nobody</b> reached for the first time, on <b>zero</b> emails. The
+        switch is off, so this is the expected shape and not a slide.</span>
+    </div>
+  </div>
+
+  <h2>What to do next</h2>
+
+  <ol class="recs">
+    <li><b>Reconnect InboxKit to the sending fleet.</b> Fifth morning at the top of this list and
+      still the only repair that buys anything. The gate has judged nobody for 374 consecutive
+      runs, its roster is empty, and 85 suspensions it owns are frozen with nothing watching
+      them. Do it before sending resumes, not after.</li>
+    <li><b>Decide the outbound switch.</b> Sixteen days off, 4,867 finished emails on the shelf.
+      Yours alone; no agent will touch it.</li>
+    <li><b>Watch the next collect pass for a third cut-off.</b> The rewind counter is at 1 of 3.
+      If tomorrow's snapshot shows <code>passes_truncated</code> again and the counter at 2 or 3,
+      the lane is about to start walking over batches blind, and the cause needs finding before
+      that happens. If it shows 0, yesterday was a pair of one-off deaths.</li>
+    <li><b>Decide what the recovery lane is worth on lap 26.</b> Eight points from 300 leads, no
+      addresses, 1,745 of 1,750 findings already on file. Today's fix makes the number honest and
+      does not change the shape of a book being walked for the twenty-sixth time. The question
+      is where to point the effort, not what to repair.</li>
+    <li><b>Decide the redirect bar.</b> 36 declared redirects seen this cycle, <b>0 followed</b>,
+      and 26 of the refusals were the destination domain not reading like the creator's own. That
+      bucket is mostly a creator's branded short link pointing at their own firm. The gate is
+      deliberate and the 2026-08-18 audit put it there to stop a stranger's email being filed
+      under a lead. This report sizes it every morning and will never change it.</li>
+  </ol>
+
+  <div class="foot">
+    <b>Standing order, still in force.</b> <code>logs/discovery-paused.flag</code> is present, so
+    the finding of new channels is off by Casey's instruction of 2026-09-08 and every resource
+    goes into enriching the leads we already hold. A stopped sweep, a drained seed book and zero
+    new channels are the intended state and are not reported here as faults. Only Casey lifts it.
+    <br><br>
+    <b>Money.</b> $0 Anthropic this cycle against a $75 soft ceiling. OpenRouter spent
+    <b>$0.0149</b> across the whole account over twenty-four hours, with $295.31 left, which is
+    what a cycle that enriched nobody costs. Apify is halted on the 12-08 flag and its November
+    allowance expired on 11-30 with $31.06 unspent. No halt flag and no fatal error signatures.
+    Cost per enriched lead is unmeasured again, because zero leads is far under the thirty-lead
+    floor. The service yesterday's fix paces is free and takes no key, so the reach it recovered
+    costs nothing at all.
+    <br><br>
+    <b>Nine reports are still missing.</b> 2026-12-03 to 2026-12-11 produced no debrief, each
+    one lost to an expired login on the VPS. Every one of those nine metrics files survives, so
+    the reports can still be written if you want them.
+  </div>
+
+</div>
+</html>
