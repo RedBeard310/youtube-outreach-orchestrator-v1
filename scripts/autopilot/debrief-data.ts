@@ -7470,10 +7470,32 @@ async function main(): Promise<void> {
     ev.filter((e) => e.event === name).reduce((s, e) => s + (Number(e[field]) || 0), 0);
 
   const parkedStart = parkedAtCycleStart(sinceISO);
-  const burn = summarizeToday(date);
 
   const sendLog = orchestratorSendLog(sinceISO, untilISO);
   const cycleDay = cyclePacificDay(sinceISO);
+  // THE BURN LEDGER IS KEYED BY PACIFIC DAY, AND THIS READ THE WRONG ONE (2026-12-17).
+  //
+  // `date` is pacificDate(now) and this timer fires at 00:20 PT, so it names the day that
+  // began twenty minutes ago — while every other figure in this snapshot describes the 24
+  // hours that just ENDED. So `burn_today` published a ledger file that is twenty minutes
+  // old, which is empty, and every debrief has reported "$0 Anthropic this cycle" on a
+  // loop that really spends $9-14 a day. The ledgers say so plainly: 12-14 $8.93, 12-15
+  // $13.91, 12-16 $10.05, each one row, each `source: debrief`, each `claude-opus-5`.
+  //
+  // This is the SAME off-by-one-day the window itself carried until 2026-07-12, noted
+  // fifteen lines above ("at the 00:20 fire the window collapsed to ~20 min"), left in the
+  // one field that is measured in dollars. It hid its own cost best of all: the debrief
+  // agent is the only thing in this pipeline that bills anything here, and it writes its
+  // row at ~00:3x PT, so the money always lands in the ledger of the day AFTER the cycle
+  // it was spent reporting on — read the cycle's own day and the row is there, read the
+  // following day and it has not been written yet.
+  //
+  // `cycleDay` is the Pacific day the cycle covers and is already derived above for Siege.
+  // The $75/$150 ceilings were never affected: the hourly check-in asks for its own run
+  // day, which is the right question for a guardrail ("what has today cost so far"), so
+  // the brake has been reading real numbers the whole time. Only the report was wrong, and
+  // a report that says $0 is how a ceiling stops being watched.
+  const burn = summarizeToday(cycleDay);
   const siegeUnit = siegeUnitFacts(cycleDay);
   const siegePlan = readSiegePlan(cycleDay);
   const sendPlan = sendPlanHealth(
