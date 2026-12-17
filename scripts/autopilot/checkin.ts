@@ -24,7 +24,7 @@ import { summarizeToday, pacificDate } from './burn-ledger.js';
 import { countByReviewStatus } from '../../src/db.ts';
 // One reader for Siege's unit, shared with the debrief — see siegeUnitFacts(). Importing
 // this module is inert: its collection pass only runs when it is argv[1].
-import { debriefOutageAlarm, openRouterRunwayAlarm, siegeRunAlarm, siegeUnitFacts } from './debrief-data.ts';
+import { debriefOutageAlarm, enrichmentChainState, openRouterRunwayAlarm, siegeRunAlarm, siegeUnitFacts } from './debrief-data.ts';
 import {
   collectBookDepth,
   collectPassAttribution,
@@ -1553,41 +1553,83 @@ async function main(): Promise<void> {
   //
   // OBSERVATION ONLY, never exit 7. Every cause seen so far ends in a spend call
   // or a secrets change, neither of which a fix-agent may make.
+  //
+  // AND A GATE IS A LATCH, NOT AN EVENT — READ IT AT ANY AGE (2026-12-17). Every
+  // line above is about catching a silent gate, and this guard then looked for it
+  // ONLY inside the last CHAIN_STALL_HOURS, which is the one window a held gate is
+  // guaranteed to leave empty. Each gate says "waiting (probe every 30m, silent
+  // until it clears)" and means it: one line, then nothing until the dependency
+  // comes back. So the gate line ages out of the window after 3 hours, `waitingFor`
+  // goes null, a chain holding at a gate has no batches to count either, and
+  // `stalled` turns FALSE — the guard goes quiet exactly as the outage gets
+  // serious. The observation stream shows the inverted shape plainly: the real
+  // 43-hour OpenRouter freeze of 2026-11-12/14 produced seven rows, all of them in
+  // the first three hours of each day the chain happened to restart and re-log, and
+  // the 11-19 and 11-26 transcript gates produced two rows each.
+  //
+  // This cycle it produced NONE. The transcripts gate tripped at
+  // 2026-12-16T22:23:36Z on `DOWN decodo=http-403 supadata=429x2` and was still
+  // holding 9.6 hours later at cycle close; ten hourly check-ins ran inside it and
+  // every one printed a healthy chain. The second half of the fault is why not even
+  // the first hour fired: `progressed` is computed over the whole window with no
+  // regard to ordering, and the batch that finished `done=2` three seconds BEFORE
+  // the gate tripped sat in the window suppressing it — so a gate entered right
+  // after a successful batch can never be reported at all, at any hour.
+  //
+  // The repair is to stop re-deriving the gate here. enrichmentChainState() is the
+  // debrief's reader for exactly this question, fixed for exactly this reason on
+  // 2026-11-17 ("read the chain's newest state, not the absence of batches"), and
+  // it carries the state table, the restart-is-not-a-state rule, and the unbroken-run
+  // clock that sizes an outage from when it BEGAN. One reader, both components. The
+  // window still governs the ungated shape below, where counting batches is the
+  // whole point; a blocked latch no longer consults it, or `progressed`, because
+  // the newest thing the chain said is that it is not running.
   const CHAIN_LOG = process.env.BACKFILL_CHAIN_LOG || join(LOGS, 'backfill-2026-07', 'chain.log');
   const CHAIN_STALL_HOURS = Number(process.env.AUTOPILOT_CHAIN_STALL_HOURS ?? 3);
   if (existsSync(CHAIN_LOG)) {
     try {
+      const chainText = readFileSync(CHAIN_LOG, 'utf8');
+      const latch = enrichmentChainState(chainText, new Date().toISOString());
       const since = Date.now() - CHAIN_STALL_HOURS * 3600_000;
       const LINE = /^\[([0-9T:\-]+Z)\]\s+(.*)$/;
       const batches: Array<{ done: number; failed: number }> = [];
-      let waitingFor: string | null = null;
+      // The gate's own untouched wording, for the human sentence below. Kept at any
+      // age and trusted ONLY when the latch says the chain is still blocked, so a
+      // gate that cleared hours ago cannot be quoted as though it were holding.
+      let gateLine: string | null = null;
       let progressed = false;
-      for (const raw of readFileSync(CHAIN_LOG, 'utf8').split('\n').slice(-400)) {
+      for (const raw of chainText.split('\n').slice(-400)) {
         const m = LINE.exec(raw.trim());
         if (!m) continue;
         const ts = Date.parse(m[1]!);
-        if (!Number.isFinite(ts) || ts < since) continue;
+        if (!Number.isFinite(ts)) continue;
         const text = m[2]!;
+        if (/—\s*waiting\b/.test(text)) gateLine = text;
+        if (ts < since) continue;
         const fin = /^batch finished: exit=\d+ done=(\d+) failed=(\d+)/.exec(text);
         if (fin) {
           const done = Number(fin[1]), failed = Number(fin[2]);
           batches.push({ done, failed });
           if (done > 0) progressed = true;
-          continue;
         }
-        // The three preflight gates each log "<dep> ... — waiting"; keep the newest.
-        if (/—\s*waiting\b/.test(text)) waitingFor = text;
-        if (/resuming batches$/.test(text)) waitingFor = null;
       }
+      const blocked = latch.blocked === true;
+      const waitingFor = blocked ? gateLine : null;
       const zeroBatches = batches.filter((b) => b.done === 0 && b.failed >= 2);
       const attempts = zeroBatches.reduce((n, b) => n + b.failed, 0);
-      const stalled = !progressed && (zeroBatches.length >= 2 || waitingFor !== null);
+      const stalled = blocked || (!progressed && zeroBatches.length >= 2);
       if (stalled) {
         // Name the cause from the newest batch run log rather than inferring it.
-        let cause = waitingFor
-          ? `The chain is holding at a preflight gate: "${waitingFor}". It resumes by itself when that dependency comes back; nothing is lost, the leads stay in the pool.`
+        // A blocked latch already names itself, and the hours are the number that
+        // sizes the outage — the 11-16 lesson, since a gate that says one line and
+        // waits is never silent and never recent.
+        const held = latch.blocked_hours !== null ? `${latch.blocked_hours}h` : 'an unknown time';
+        let cause = blocked
+          ? (waitingFor
+            ? `The chain has been holding at a preflight gate for ${held}: "${waitingFor}". It resumes by itself when that dependency comes back; nothing is lost, the leads stay in the pool.`
+            : `The chain has been in the blocking state \`${latch.state}\` for ${held}. The three gates self-clear; \`stopped_halt_flag\` and \`stopped_hard_wall\` exited the process and need a restart.`)
           : 'No preflight gate is holding it, so read the newest batch run log in logs/backfill-2026-07/ for the failure text.';
-        if (!waitingFor) {
+        if (!blocked) {
           // Newest by MTIME, and only the chain's own `batch-*` logs. A plain
           // name sort picked `probe-100-run.log` — a stray hand-run from months
           // back that sorts after every `batch-<date>` — and named the cause off
@@ -1614,9 +1656,14 @@ async function main(): Promise<void> {
           ts: new Date().toISOString(), kind: 'backfill_chain_stalled',
           window_hours: CHAIN_STALL_HOURS, zero_batches: zeroBatches.length,
           lead_attempts_burned: attempts, waiting: waitingFor, parked,
-          detail: `The enrichment backfill chain has completed no work in the last ${CHAIN_STALL_HOURS}h (${zeroBatches.length} batch(es) done=0, ${attempts} lead attempts, ${waitingFor ? 'currently waiting at a preflight gate' : 'not gated'}). With discovery paused this is the pipeline's only throughput. ${cause} Not escalating — the remedy is a spend or secrets call a fix-agent cannot make.`,
+          // The latch, so a reader can see an outage growing across hourly rows rather
+          // than re-reading the same sentence. `blocked_hours` runs from when the state
+          // BEGAN, so it is the age of the outage and not the age of its newest line.
+          chain_state: latch.state, chain_blocked: latch.blocked,
+          chain_blocked_since: latch.blocked_since, chain_blocked_hours: latch.blocked_hours,
+          detail: `The enrichment backfill chain has completed no work in the last ${CHAIN_STALL_HOURS}h (${zeroBatches.length} batch(es) done=0, ${attempts} lead attempts, ${blocked ? `blocked at \`${latch.state}\` for ${held}` : 'not gated'}). With discovery paused this is the pipeline's only throughput. ${cause} Not escalating — the remedy is a spend or secrets call a fix-agent cannot make.`,
         }) + '\n');
-        console.log(`[checkin ${day}] OBSERVATION backfill_chain_stalled — ${zeroBatches.length} zero batch(es), ${attempts} attempts, ${waitingFor ? 'gated' : 'ungated'}`);
+        console.log(`[checkin ${day}] OBSERVATION backfill_chain_stalled — ${zeroBatches.length} zero batch(es), ${attempts} attempts, ${blocked ? `blocked at ${latch.state} for ${held}` : 'ungated'}`);
       }
     } catch { /* an unreadable chain log is not an incident */ }
   }
