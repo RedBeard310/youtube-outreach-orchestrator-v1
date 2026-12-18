@@ -114,7 +114,26 @@ for (const [name, value] of Object.entries(process.env)) {
           if (body?.results?.[0]?.content) { console.log("200 decodo"); return; }
           decodoWhy = "http-200-empty";
         } else {
-          decodoWhy = `http-${r.status}`;
+          // THE CODE IS NOT THE REASON (2026-12-18). This printed a bare `http-403`,
+          // which covers a disabled account, a lapsed plan, a blocked IP and a
+          // malformed target, and only one of those ever clears by waiting. On
+          // 2026-12-16 the gate held 34 hours on `decodo=http-403`, every hourly
+          // check-in quoted that wording, and learning that the body said
+          // "User is disabled, please contact support" took a hand probe the next
+          // morning. Decodo puts its reason in `message`, so carry it: the log line
+          // is the only place this outage is ever described. Condensed to letters,
+          // digits and spaces and capped, because the whole answer has to stay on one
+          // line beside the Supadata half, and the code stays first so every reader
+          // of `decodo=<code>` keeps working unchanged.
+          let detail = "";
+          try {
+            const text = (await r.text()).slice(0, 2000);
+            let msg = "";
+            try { msg = String(JSON.parse(text)?.message || ""); } catch { msg = text; }
+            msg = msg.replace(/[^A-Za-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim().toLowerCase().slice(0, 48);
+            if (msg) detail = `(${msg})`;
+          } catch { /* a body we could not read is not part of the answer */ }
+          decodoWhy = `http-${r.status}${detail}`;
         }
       } catch (e) {
         decodoWhy = /timeout|abort/i.test(String(e)) ? "timeout" : "unreachable";

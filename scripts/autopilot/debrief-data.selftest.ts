@@ -1244,6 +1244,12 @@ ok('a 429 or a 5xx from Decodo is the service busy, not a refusal',
   [chainGateSelfClearing('gate_transcripts', 'DOWN decodo=http-429 supadata=429x2'),
    chainGateSelfClearing('gate_transcripts', 'DOWN decodo=http-503 supadata=429x2')],
   [true, true]);
+// chain.sh carries Decodo's own `message` beside the code since 2026-12-18, so the
+// classifier has to read the code out of `http-403(user is disabled ...)` too.
+ok('the reason in brackets does not hide the code it follows',
+  chainGateSelfClearing('gate_transcripts',
+    'transcripts unavailable (DOWN decodo=http-403(user is disabled please contact support) supadata=429x2) — waiting'),
+  false);
 ok('no Decodo token at all (pre-2026-11-01 wording) is unknown, not clearing',
   chainGateSelfClearing('gate_transcripts', 'supadata limit still active — waiting'), null);
 ok('no key configured is not a gate that clears',
