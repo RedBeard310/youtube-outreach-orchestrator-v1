@@ -1,4 +1,4 @@
-import { apifyTickFacts, bulkRewriteShape, reviewStatusMoves, bandGateFacts, bandGateIdle, condenseInboxReason, condenseWriterSkip, notLiveReasonMoves, notLiveReasonTally, splitInboxReasons, fleetFacts, inboxGateFacts, apifyBatchFacts, apifyIdleCause, apifyLedgerLine, apifyCycleExpired, NO_PUSH_OUTCOME, normalizePushReason, offerFromBatchId, openRouterRunwayAlarm, OPENROUTER_RATE_MAX_AGE_H, siegeApprovedLeadIds, siegePlanLeadIds, siegePushOutcome, classifyKeyProbe, cyclePacificDay, costWindows, enrichmentChainFacts, enrichmentChainState, isSendingDay, perEnrichedLeadCost, PER_LEAD_SAMPLE_FLOOR, projectRecoveryBudget, MAX_MISSING_DEBRIEFS, missingDebriefs, agentReportedError, debriefOutageAlarm, NO_UNIT, timerSwitch, pushRunVerdict, siegeRunAlarm, unitStartedAt, sendPlanHealth, siegePlanFacts, followupReserveRate, summarizeSendLines, isVerifiedOrBeyond, laneYield, priorAdvanceSource, priorSeedsAdvanced, priorSeedsWalked, reconcileAdvanced, sessionSeedsAdvanced, sessionStartMs, walkRateTrend } from './debrief-data.ts';
+import { apifyTickFacts, bulkRewriteShape, chainGateSelfClearing, reviewStatusMoves, bandGateFacts, bandGateIdle, condenseInboxReason, condenseWriterSkip, notLiveReasonMoves, notLiveReasonTally, splitInboxReasons, fleetFacts, inboxGateFacts, apifyBatchFacts, apifyIdleCause, apifyLedgerLine, apifyCycleExpired, NO_PUSH_OUTCOME, normalizePushReason, offerFromBatchId, openRouterRunwayAlarm, OPENROUTER_RATE_MAX_AGE_H, siegeApprovedLeadIds, siegePlanLeadIds, siegePushOutcome, classifyKeyProbe, cyclePacificDay, costWindows, enrichmentChainFacts, enrichmentChainState, isSendingDay, perEnrichedLeadCost, PER_LEAD_SAMPLE_FLOOR, projectRecoveryBudget, MAX_MISSING_DEBRIEFS, missingDebriefs, agentReportedError, debriefOutageAlarm, NO_UNIT, timerSwitch, pushRunVerdict, siegeRunAlarm, unitStartedAt, sendPlanHealth, siegePlanFacts, followupReserveRate, summarizeSendLines, isVerifiedOrBeyond, laneYield, priorAdvanceSource, priorSeedsAdvanced, priorSeedsWalked, reconcileAdvanced, sessionSeedsAdvanced, sessionStartMs, walkRateTrend } from './debrief-data.ts';
 import { lostCohort, replyLaneFacts } from './debrief-data.ts';
 import { aggregateCollectPasses, collectPasses, trailingTruncatedCollectPasses } from '../../src/recovery/bloodhound-lane.ts';
 import { MAX_SHELF_STRANDED_IDS, recoveredTally, shelfTally, type ShelfRow } from '../../src/db.ts';
@@ -1219,7 +1219,48 @@ ok('a stopped chain is blocked and its silence is real',
 ok('an unreadable log is unknown, not a healthy chain',
   enrichmentChainState(null, '2026-11-17T08:00:00Z'),
   { state: null, state_at: null, blocked: null, blocked_since: null,
-    blocked_hours: null, last_line_at: null, silent_hours: null });
+    blocked_hours: null, last_line_at: null, silent_hours: null,
+    gate_reason: null, gate_self_clearing: null });
+
+// A gate that will never clear itself must not read as one that will (2026-12-18).
+// The real 12-16 freeze: Decodo answered 403 "User is disabled, please contact support"
+// and the chain waited 33.6 hours while the hourly check-in called it self-healing.
+const CHAIN_DISABLED = '[2026-12-16T22:23:33Z] batch finished: exit=0 done=2 failed=0 log=x\n'
+  + '[2026-12-16T22:23:36Z] transcripts unavailable (DOWN decodo=http-403 supadata=429x2)'
+  + ' — waiting (probe every 30m, silent until it clears)\n';
+const DISABLED = enrichmentChainState(CHAIN_DISABLED, '2026-12-18T08:00:00Z');
+ok('a disabled provider account is a gate that needs a human',
+  [DISABLED.state, DISABLED.blocked_hours, DISABLED.gate_self_clearing],
+  ['gate_transcripts', 33.6, false]);
+ok('the gate publishes its own untouched wording',
+  DISABLED.gate_reason,
+  'transcripts unavailable (DOWN decodo=http-403 supadata=429x2) — waiting (probe every 30m, silent until it clears)');
+// Supadata has answered 429 for every key since its plan was cancelled in August, so
+// the backup's most transient-looking code must never vote the gate recoverable.
+ok('a transient Decodo refusal does clear, whatever Supadata says',
+  chainGateSelfClearing('gate_transcripts',
+    'transcripts unavailable (DOWN decodo=timeout supadata=429x2) — waiting'), true);
+ok('a 429 or a 5xx from Decodo is the service busy, not a refusal',
+  [chainGateSelfClearing('gate_transcripts', 'DOWN decodo=http-429 supadata=429x2'),
+   chainGateSelfClearing('gate_transcripts', 'DOWN decodo=http-503 supadata=429x2')],
+  [true, true]);
+ok('no Decodo token at all (pre-2026-11-01 wording) is unknown, not clearing',
+  chainGateSelfClearing('gate_transcripts', 'supadata limit still active — waiting'), null);
+ok('no key configured is not a gate that clears',
+  [chainGateSelfClearing('gate_transcripts', 'transcripts unavailable (NOKEYS) — waiting'),
+   chainGateSelfClearing('gate_transcripts', 'DOWN decodo=absent supadata=nokeys')],
+  [false, false]);
+ok('the quota reset and the cool-downs clear themselves; money and exits do not',
+  [chainGateSelfClearing('gate_youtube_quota', 'youtube quota exhausted on BOTH pools'),
+   chainGateSelfClearing('cooling_down_zero_progress', 'ZERO PROGRESS (24 failed, 0 done)'),
+   chainGateSelfClearing('gate_openrouter_credits', 'openrouter account out of credits (DRY 0.94 1.00)'),
+   chainGateSelfClearing('stopped_hard_wall', 'HARD WALL: two consecutive nonzero batch exits — stopping')],
+  [true, true, false, false]);
+ok('a chain that is not blocked has no gate to explain',
+  [IDLE.gate_reason, IDLE.gate_self_clearing], [null, null]);
+ok('the openrouter freeze names its own outlook too',
+  [FROZEN.gate_self_clearing, FROZEN.gate_reason],
+  [false, 'openrouter account out of credits (DRY -0.19 1.00) — waiting (probe every 30m)']);
 ok('a log of nothing this reader knows is unknown, not healthy',
   [enrichmentChainState('[2026-11-17T01:00:00Z] orphan sweep: killed stray enrichment pid 7\n',
     '2026-11-17T08:00:00Z').state,

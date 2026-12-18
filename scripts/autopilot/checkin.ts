@@ -24,7 +24,7 @@ import { summarizeToday, pacificDate } from './burn-ledger.js';
 import { countByReviewStatus } from '../../src/db.ts';
 // One reader for Siege's unit, shared with the debrief — see siegeUnitFacts(). Importing
 // this module is inert: its collection pass only runs when it is argv[1].
-import { debriefOutageAlarm, enrichmentChainState, openRouterRunwayAlarm, siegeRunAlarm, siegeUnitFacts } from './debrief-data.ts';
+import { chainGateSelfClearing, debriefOutageAlarm, enrichmentChainState, openRouterRunwayAlarm, siegeRunAlarm, siegeUnitFacts } from './debrief-data.ts';
 import {
   collectBookDepth,
   collectPassAttribution,
@@ -1624,10 +1624,24 @@ async function main(): Promise<void> {
         // sizes the outage — the 11-16 lesson, since a gate that says one line and
         // waits is never silent and never recent.
         const held = latch.blocked_hours !== null ? `${latch.blocked_hours}h` : 'an unknown time';
+        // WAITING IS NOT ALWAYS THE RIGHT THING TO DO (2026-12-18). This sentence told
+        // every reader "It resumes by itself when that dependency comes back", which is
+        // true of a daily quota reset and false of an account somebody switched off. On
+        // 2026-12-16 the transcripts gate took hold on `decodo=http-403`, whose body
+        // reads "User is disabled, please contact support", and this line said it was
+        // self-healing once an hour for 34 hours while the only lane the standing order
+        // keeps alive sat still. `chainGateSelfClearing` classifies the refusal; a false
+        // answer needs a human and must say so, and a null one must not promise either.
+        const selfClearing = blocked ? chainGateSelfClearing(latch.state, waitingFor ?? null) : null;
+        const outlook = selfClearing === true
+          ? 'It resumes by itself when that dependency comes back; nothing is lost, the leads stay in the pool.'
+          : selfClearing === false
+            ? 'This refusal does NOT clear by itself — a credential, a plan or a balance has to be put right, or the process restarted. The chain will wait here indefinitely. Nothing is lost (the leads stay in the pool) but nothing will be enriched either.'
+            : 'Whether this clears by itself is unknown, so do not assume it will: read the gate wording above before leaving it.';
         let cause = blocked
           ? (waitingFor
-            ? `The chain has been holding at a preflight gate for ${held}: "${waitingFor}". It resumes by itself when that dependency comes back; nothing is lost, the leads stay in the pool.`
-            : `The chain has been in the blocking state \`${latch.state}\` for ${held}. The three gates self-clear; \`stopped_halt_flag\` and \`stopped_hard_wall\` exited the process and need a restart.`)
+            ? `The chain has been holding at a preflight gate for ${held}: "${waitingFor}". ${outlook}`
+            : `The chain has been in the blocking state \`${latch.state}\` for ${held}. ${outlook}`)
           : 'No preflight gate is holding it, so read the newest batch run log in logs/backfill-2026-07/ for the failure text.';
         if (!blocked) {
           // Newest by MTIME, and only the chain's own `batch-*` logs. A plain
