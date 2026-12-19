@@ -221,6 +221,110 @@ const floor=Number(process.env.BACKFILL_MIN_OPENROUTER_USD||"1");
 }
 
 SELF_MTIME="$(stat -c %Y "$0" 2>/dev/null || echo 0)"
+# The script's own arguments, kept so the re-exec below can be reached from inside a
+# function (where "$@" is the FUNCTION's arguments and not the script's).
+SELF_ARGS=("$@")
+
+# Self-reload (2026-09-02, copied from scripts/autopilot/campaign-loop.sh).
+# Bash does not re-read an edited script mid-run, so a committed fix to THIS
+# file does nothing until the loop process restarts. This chain has been up
+# for over a week at a stretch, so "it will pick it up eventually" means never.
+# That is the 2026-07-13 shape exactly: a back-off fix sat dormant ~9h through
+# continued thrash until an incidental restart happened to load it. Re-exec
+# when the file changes on disk AND still parses, so an autopilot-improve
+# commit self-deploys at the next batch boundary rather than needing a
+# `systemctl restart` that would kill whatever batch is in flight. `exec` keeps
+# the same PID so systemd sees no restart, and re-running the `exec 9>` line
+# above re-takes the single-instance lock on the same process.
+#
+# RE-EXEC THROUGH THE INTERPRETER, NOT THROUGH $0 (2026-09-30). This was copied
+# from campaign-loop.sh, which git tracks as 100755, so `exec "$0"` works there.
+# chain.sh is tracked 100644 and its unit runs it as `/usr/bin/env bash chain.sh`,
+# so `exec "$0"` asks the kernel to run a file with no execute bit:
+#
+#   chain.sh: line 201: .../chain.sh: Permission denied
+#
+# A failed `exec` takes the shell down with it, so the one mechanism built to
+# deploy a fix WITHOUT killing an in-flight batch was instead killing the
+# process — the exact failure it exists to avoid. It fired on 2026-09-29 at
+# 17:41:47Z when a checkout changed the mtime; the chain happened to be idle,
+# systemd's Restart=always brought it back 60s later, and the only trace was one
+# bare "Permission denied" naming no cause. Going through `bash` works whatever
+# the mode bit is, so losing the execute bit can never break the self-deploy again.
+#
+# A FUNCTION SINCE 2026-12-19, so the gates below can reach it: it used to be
+# written inline at the top of the main loop, which a gate's own wait loop never
+# returns to. See gate_hold().
+self_reload_if_changed() {
+  local now_mtime
+  now_mtime="$(stat -c %Y "$0" 2>/dev/null || echo 0)"
+  if [ "$now_mtime" != "$SELF_MTIME" ] && bash -n "$0" 2>/dev/null; then
+    log "chain.sh updated on disk (mtime $SELF_MTIME → $now_mtime) — re-exec'ing to load it"
+    exec bash "$0" ${SELF_ARGS[@]+"${SELF_ARGS[@]}"}
+    # Only reached if exec itself failed. Say so, then carry on with the old code:
+    # a stale chain that keeps enriching beats a dead one, and systemd would
+    # otherwise restart us into the same failure every 60s.
+    log "re-exec FAILED (exit $?) — continuing on the already-loaded copy; the fix deploys on the next restart"
+    SELF_MTIME="$now_mtime"
+  fi
+}
+
+# A GATE THAT WAITS IN SILENCE CANNOT BE TOLD FROM ONE THAT HAS WEDGED, AND NO FIX
+# REACHES IT WHILE IT HOLDS (2026-12-19).
+#
+# All three gates below were the same five lines: say the reason once, then
+# `while ! probe; do sleep 1800; done`. Both halves of that cost this cycle.
+#
+# 1. The wait never returns to the top of the main loop, so `self_reload_if_changed`
+#    above — the one mechanism built to deploy a fix without killing a batch — is
+#    unreachable for the whole outage. On 2026-12-18 an autopilot-improve commit
+#    taught this very probe to carry Decodo's own sentence beside its status code,
+#    because `decodo=http-403` covers a disabled account, a lapsed plan and a blocked
+#    address, and only some of those ever clear. It parsed, it was on disk, a live
+#    probe prints `decodo=http-403(user is disabled please contact support)` — and the
+#    chain log still read the bare code three days later, because the gate it was
+#    written for was holding and the reload sits above it. A fix that describes an
+#    outage cannot deploy during that outage. That is the 2026-07-13 shape the reload
+#    exists to prevent, in the one place it could not reach.
+#
+# 2. The entry line is said ONCE and then nothing, so a gate's log is identical whether
+#    the loop is probing every 30 minutes or the process has wedged mid-wait. The chain
+#    entered this gate at 2026-12-16T22:23:36Z and wrote nothing for the next 58 hours.
+#    `chain_silent_hours` exists to answer "is this process still writing at all" and
+#    documents itself as the rarer, realer question beside `chain_blocked_hours` — but
+#    for a blocked chain the two are the same number by construction, so it cannot
+#    answer anything. `chain_unit_state` covers the unit being dead; it cannot see a
+#    live process stuck in a loop that stopped turning.
+#
+# So each gate now re-states itself every 6 hours with the probe's CURRENT answer. The
+# heartbeat deliberately repeats the gate's own entry wording, because every reader
+# downstream matches on that phrase (debrief-data.ts CHAIN_STATES, the hourly check-in):
+# an unbroken run of one state keeps its start time, so `chain_blocked_hours` still
+# sizes the outage from when it began, while `chain_gate_reason` becomes today's probe
+# instead of the one taken when the gate closed, and silence becomes evidence again.
+# Six hours, not thirty minutes: the real content of this log on a quiet day is three
+# lines, and 48 of them a day saying "still waiting" is how a log stops being read.
+#
+#   $1  the probe to re-run, which must set $2 to its own newest answer
+#   $2  the name of that state variable
+#   $3  a printf format for the log line, taking that answer as its one %s
+gate_hold() {
+  local probe="$1" statevar="$2" fmt="$3"
+  local probes=0
+  log "$(printf -- "$fmt" "${!statevar}")"
+  while ! "$probe"; do
+    [ -f "$HALT" ] && { log "halt flag present — stopping"; exit 0; }
+    sleep 1800
+    probes=$((probes + 1))
+    # Before the heartbeat: a reload here is the whole point, and re-exec'ing restarts
+    # the main loop, which re-probes and re-enters this same gate within seconds. The
+    # readers treat a restart as transparent, so the outage's clock is not reset.
+    self_reload_if_changed
+    if [ "$((probes % 12))" -eq 0 ]; then
+      log "still waiting after $((probes / 2))h — $(printf -- "$fmt" "${!statevar}")"
+    fi
+  done
+}
 
 log "chain started (pid $$, batch size ${BACKFILL_BATCH_SIZE:-500})"
 
@@ -239,42 +343,7 @@ while true; do
     exit 0
   fi
 
-  # Self-reload (2026-09-02, copied from scripts/autopilot/campaign-loop.sh).
-  # Bash does not re-read an edited script mid-run, so a committed fix to THIS
-  # file does nothing until the loop process restarts. This chain has been up
-  # for over a week at a stretch, so "it will pick it up eventually" means never.
-  # That is the 2026-07-13 shape exactly: a back-off fix sat dormant ~9h through
-  # continued thrash until an incidental restart happened to load it. Re-exec
-  # when the file changes on disk AND still parses, so an autopilot-improve
-  # commit self-deploys at the next batch boundary rather than needing a
-  # `systemctl restart` that would kill whatever batch is in flight. `exec` keeps
-  # the same PID so systemd sees no restart, and re-running the `exec 9>` line
-  # above re-takes the single-instance lock on the same process.
-  #
-  # RE-EXEC THROUGH THE INTERPRETER, NOT THROUGH $0 (2026-09-30). This was copied
-  # from campaign-loop.sh, which git tracks as 100755, so `exec "$0"` works there.
-  # chain.sh is tracked 100644 and its unit runs it as `/usr/bin/env bash chain.sh`,
-  # so `exec "$0"` asks the kernel to run a file with no execute bit:
-  #
-  #   chain.sh: line 201: .../chain.sh: Permission denied
-  #
-  # A failed `exec` takes the shell down with it, so the one mechanism built to
-  # deploy a fix WITHOUT killing an in-flight batch was instead killing the
-  # process — the exact failure it exists to avoid. It fired on 2026-09-29 at
-  # 17:41:47Z when a checkout changed the mtime; the chain happened to be idle,
-  # systemd's Restart=always brought it back 60s later, and the only trace was one
-  # bare "Permission denied" naming no cause. Going through `bash` works whatever
-  # the mode bit is, so losing the execute bit can never break the self-deploy again.
-  now_mtime="$(stat -c %Y "$0" 2>/dev/null || echo 0)"
-  if [ "$now_mtime" != "$SELF_MTIME" ] && bash -n "$0" 2>/dev/null; then
-    log "chain.sh updated on disk (mtime $SELF_MTIME → $now_mtime) — re-exec'ing to load it"
-    exec bash "$0" "$@"
-    # Only reached if exec itself failed. Say so, then carry on with the old code:
-    # a stale chain that keeps enriching beats a dead one, and systemd would
-    # otherwise restart us into the same failure every 60s.
-    log "re-exec FAILED (exit $?) — continuing on the already-loaded copy; the fix deploys on the next restart"
-    SELF_MTIME="$now_mtime"
-  fi
+  self_reload_if_changed
 
   # The halt flag lives in $DIR (logs/backfill-2026-07/), not next to this script.
   # A halt.flag sitting beside chain.sh is ignored, and someone stopping the chain
@@ -316,11 +385,8 @@ while true; do
   done
 
   if ! transcripts_ok; then
-    log "transcripts unavailable ($TRANSCRIPT_STATE) — waiting (probe every 30m, silent until it clears)"
-    while ! transcripts_ok; do
-      [ -f "$HALT" ] && { log "halt flag present — stopping"; exit 0; }
-      sleep 1800
-    done
+    gate_hold transcripts_ok TRANSCRIPT_STATE \
+      "transcripts unavailable (%s) — waiting (probe every 30m, re-stated every 6h until it clears)"
     log "transcripts back ($TRANSCRIPT_STATE) — resuming batches"
     # Clearing a gate ends the idle silence too (2026-11-27). The idle line is
     # said once and then suppressed by `idle_logged` until a batch actually
@@ -361,11 +427,8 @@ while true; do
   }
 
   if ! openrouter_ok; then
-    log "openrouter account out of credits (${OPENROUTER_STATE}) — waiting (probe every 30m, silent until it clears; leads stay in the pool)"
-    while ! openrouter_confirmed_ok; do
-      [ -f "$HALT" ] && { log "halt flag present — stopping"; exit 0; }
-      sleep 1800
-    done
+    gate_hold openrouter_confirmed_ok OPENROUTER_STATE \
+      "openrouter account out of credits (%s) — waiting (probe every 30m, re-stated every 6h; leads stay in the pool)"
     log "openrouter credits are back (${OPENROUTER_STATE}) — resuming batches"
     idle_logged=0   # see the transcripts gate above
   fi
@@ -408,14 +471,16 @@ for(let i=1;i<=500;i++){const v=process.env[`YOUTUBE_API_KEY_${i}`]; if(v){gap=0
   console.log(keys.length===0&&!key?"NOKEYS":"DRAINED");
 })();
 ' 2>/dev/null)
+    # Mirrors the two gates above: the probe's own word, so the heartbeat can re-state
+    # it. `DRAINED` (every direct key spent) and `unprobeable` (the node probe itself
+    # failed) are different outages and the log said neither until 2026-12-19.
+    YOUTUBE_QUOTA_STATE="${out:-unprobeable}"
     case "$out" in OK*|NOKEYS) return 0 ;; *) return 1 ;; esac
   }
+  YOUTUBE_QUOTA_STATE="unprobed"   # set -u is on; youtube_quota_ok() assigns before any read
   if ! youtube_quota_ok; then
-    log "youtube quota exhausted on BOTH pools (direct + rapidapi) — waiting (probe every 30m, silent until it clears)"
-    while ! youtube_quota_ok; do
-      [ -f "$HALT" ] && { log "halt flag present — stopping"; exit 0; }
-      sleep 1800
-    done
+    gate_hold youtube_quota_ok YOUTUBE_QUOTA_STATE \
+      "youtube quota exhausted on BOTH pools (direct + rapidapi, %s) — waiting (probe every 30m, re-stated every 6h)"
     log "youtube quota is back — resuming batches"
     idle_logged=0   # see the transcripts gate above
   fi

@@ -1235,6 +1235,24 @@ ok('a disabled provider account is a gate that needs a human',
 ok('the gate publishes its own untouched wording',
   DISABLED.gate_reason,
   'transcripts unavailable (DOWN decodo=http-403 supadata=429x2) — waiting (probe every 30m, silent until it clears)');
+// chain.sh re-states a holding gate every 6 hours since 2026-12-19, carrying the
+// probe's CURRENT answer. The heartbeat repeats the gate's own wording on purpose, so
+// it must land on the same state and leave the outage's clock alone — while the reason
+// and the silence both move to the newest line. The 12-16 freeze with heartbeats on:
+const CHAIN_HEARTBEAT = CHAIN_DISABLED
+  + '[2026-12-18T04:23:40Z] still waiting after 6h — transcripts unavailable'
+  + ' (DOWN decodo=http-403(user is disabled please contact support) supadata=429x2)'
+  + ' — waiting (probe every 30m, re-stated every 6h until it clears)\n';
+const HEARTBEAT = enrichmentChainState(CHAIN_HEARTBEAT, '2026-12-18T08:00:00Z');
+ok('a re-stated gate is the same unbroken outage, still sized from when it began',
+  [HEARTBEAT.state, HEARTBEAT.blocked_since, HEARTBEAT.blocked_hours],
+  ['gate_transcripts', '2026-12-16T22:23:36Z', 33.6]);
+ok('the heartbeat proves the process is still writing, which silence could not',
+  [HEARTBEAT.last_line_at, HEARTBEAT.silent_hours], ['2026-12-18T04:23:40Z', 3.6]);
+ok('and it refreshes the reason, so the newest probe is what gets classified',
+  [HEARTBEAT.gate_reason?.includes('user is disabled'), HEARTBEAT.gate_self_clearing],
+  [true, false]);
+
 // Supadata has answered 429 for every key since its plan was cancelled in August, so
 // the backup's most transient-looking code must never vote the gate recoverable.
 ok('a transient Decodo refusal does clear, whatever Supadata says',
