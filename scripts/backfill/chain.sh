@@ -305,25 +305,75 @@ self_reload_if_changed() {
 # Six hours, not thirty minutes: the real content of this log on a quiet day is three
 # lines, and 48 of them a day saying "still waiting" is how a log stops being read.
 #
+# THE AGE IN THAT HEARTBEAT HAS TO OUTLIVE A RESTART (2026-12-20). The counter it was
+# first written with was a local `probes`, so it started again from zero every time the
+# process did — and the comment above said a restart does not reset the outage's clock,
+# which is true of `chain_blocked_hours` (read off an unbroken run of one state in the
+# log) and was false of the only number a person actually reads. The transcripts gate
+# took hold at 2026-12-16T22:23:36Z; the chain restarted into the same gate at
+# 2026-12-19T08:26:39Z; at 2026-12-20T02:29:08Z the log said "still waiting after 18h"
+# about an outage then 76 hours old, and the same snapshot published `chain_gate_reason`
+# saying 18h beside `chain_blocked_hours: 81.6`. Understating a four-day outage by four
+# fifths is the shape that gets a wedged lane left alone, and the chain re-execs itself
+# on every edit, so under the old counter a gate held through a few of this agent's own
+# commits could never report its true age at all.
+#
+# So the entry time is written to a stamp file beside the halt flag, keyed by the gate,
+# and the wait loop rewrites it every probe. The age is wall-clock since that stamp:
+#
+#   - A restart (systemd or a self-reload) re-enters the same gate within seconds, finds
+#     a stamp refreshed a moment ago, and keeps counting from the real start.
+#   - A stamp whose mtime is older than 3 probe intervals cannot have come from a loop
+#     that is still turning, so it is a leftover from a gate that cleared while the
+#     process was gone. Start fresh rather than publish an invented age. Same answer if
+#     the file is missing or holds anything but digits: an unreadable stamp means "this
+#     gate started now", which understates and never invents.
+#   - Clearing the gate removes the stamp, so the next hold starts from zero.
+#
+# The heartbeat's cadence is anchored to that same stamp for the same reason the age is:
+# counting probes, or counting from this process's own start, would restart the 6-hour
+# clock on every restart, and a chain re-exec'ing often enough would then never reach a
+# heartbeat at all. Anchored, the beats land at 6h, 12h, 18h after the gate really
+# closed, and a restart at 7h in waits until 12h for the next one. The entry line is left
+# byte-identical, because every downstream reader matches on its wording.
+#
 #   $1  the probe to re-run, which must set $2 to its own newest answer
 #   $2  the name of that state variable
 #   $3  a printf format for the log line, taking that answer as its one %s
 gate_hold() {
   local probe="$1" statevar="$2" fmt="$3"
-  local probes=0
+  local stamp="$DIR/.gate-since-$statevar"
+  local now since mtime beats
+  now="$(date +%s)"
+  since="$(cat "$stamp" 2>/dev/null || echo 0)"
+  mtime="$(stat -c %Y "$stamp" 2>/dev/null || echo 0)"
+  case "$since" in ''|*[!0-9]*) since=0 ;; esac
+  case "$mtime" in ''|*[!0-9]*) mtime=0 ;; esac
+  # 5400 = three 30-minute probes. Wide enough that an ordinary restart keeps the
+  # clock, narrow enough that a stamp left behind by a cleared gate is discarded.
+  if [ "$since" -le 0 ] || [ "$since" -gt "$now" ] || [ "$(( now - mtime ))" -ge 5400 ]; then
+    since="$now"
+  fi
+  printf '%s\n' "$since" > "$stamp" 2>/dev/null || true
+  beats=$(( (now - since) / 21600 ))
   log "$(printf -- "$fmt" "${!statevar}")"
   while ! "$probe"; do
     [ -f "$HALT" ] && { log "halt flag present — stopping"; exit 0; }
     sleep 1800
-    probes=$((probes + 1))
+    now="$(date +%s)"
+    # Rewriting the same number refreshes the mtime, which is the proof a restart
+    # looks for that this loop was still turning when the process went away.
+    printf '%s\n' "$since" > "$stamp" 2>/dev/null || true
     # Before the heartbeat: a reload here is the whole point, and re-exec'ing restarts
     # the main loop, which re-probes and re-enters this same gate within seconds. The
-    # readers treat a restart as transparent, so the outage's clock is not reset.
+    # readers treat a restart as transparent, and so now does the age above.
     self_reload_if_changed
-    if [ "$((probes % 12))" -eq 0 ]; then
-      log "still waiting after $((probes / 2))h — $(printf -- "$fmt" "${!statevar}")"
+    if [ "$(( (now - since) / 21600 ))" -gt "$beats" ]; then
+      beats=$(( (now - since) / 21600 ))
+      log "still waiting after $(( (now - since) / 3600 ))h — $(printf -- "$fmt" "${!statevar}")"
     fi
   done
+  rm -f "$stamp" 2>/dev/null || true
 }
 
 log "chain started (pid $$, batch size ${BACKFILL_BATCH_SIZE:-500})"
