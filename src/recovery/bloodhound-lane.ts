@@ -972,7 +972,57 @@ export async function selectUntouchedIds(limit: number): Promise<string[]> {
  *  already in the table, so no backfill, and it retires nobody new — verified
  *  live against Postgres, 966 unruled email rows across the whole table and
  *  exactly 16 newly excluded, all of them duplicates of a ruled address. A lead
- *  holding a second, genuinely unruled address still selects. */
+ *  holding a second, genuinely unruled address still selects.
+ *
+ *  A PERMANENT VERDICT IS ONLY PERMANENT WHILE THE GATE THAT REACHED IT HOLDS
+ *  STILL (2026-12-20). Everything above is about never re-asking a question
+ *  somebody already answered, and it works. What it cannot see is the answer
+ *  going stale. An ownership refusal is retired by BOTH marks here — the
+ *  `verified_at` stamp and the note — and until this morning the gate writing it
+ *  judged an address against `external_links` alone, blind to any site the
+ *  engine itself had resolved and filed in this same table. So it refused the
+ *  collector's own work: an address accepted at collection time on "domain
+ *  matches declared link <site>" was refused two hours later as tying to
+ *  nothing, and retired for good. Measured this morning: 479 of the 780
+ *  refusals on file sit on a domain that exactly matches a `website` or
+ *  `domain_info` point held for that same lead, this queue was 0 leads deep,
+ *  and 413 leads holding 551 such addresses were retired behind it.
+ *
+ *  The companion fix in youtube-email-outreach-v1 widens the gate and tags what
+ *  it writes `[ownership/v2:`. This clause re-offers a row whose ONLY verdict is
+ *  a refusal from the older, blind gate. It is deliberately narrow:
+ *
+ *   - `[zb:` means ZeroBounce really answered about this address. Untouched.
+ *   - `[smartlead:` means the address bounced or unsubscribed in the real world.
+ *     Untouched.
+ *   - `[ownership/v2:` means today's gate refused it. Untouched, and this is
+ *     what stops the loop: a re-offered row that fails again gains the v2 tag
+ *     and never comes back.
+ *   - `verified = true` is a live address. Untouched.
+ *
+ *  So nothing already ruled on by a gate still standing is re-asked, and the
+ *  cost of a row that fails again is zero — ownership is screened before any
+ *  credit is spent. Verified read-only against Postgres before shipping: the
+ *  current queue admits 0 leads, this clause admits 413, and 393 of their 551
+ *  addresses sit on a domain matching a site already held for that lead, so
+ *  those are the ones that will reach ZeroBounce. */
+/** True for a contact point whose only verdict is a refusal from the ownership
+ *  gate as it stood before 2026-12-20, when it could not see a site the engine
+ *  had resolved for the lead itself. Every other mark a writer leaves — `[zb:`
+ *  from ZeroBounce, `[smartlead:` from a real bounce or unsubscribe,
+ *  `[ownership/v2:` from today's gate, `verified = true` — keeps the row
+ *  retired. Taking an alias rather than hard-coding `cp` because the predicate
+ *  is needed on both sides of the duplicate-address test below, and the two
+ *  must agree exactly or a lead re-selects every pass on a row its own
+ *  duplicate retires. */
+function STALE_OWNERSHIP_ONLY_SQL(alias: string): string {
+  return `(COALESCE(${alias}.verified, false) = false
+           AND COALESCE(${alias}.notes, '') LIKE '%[ownership:%'
+           AND COALESCE(${alias}.notes, '') NOT LIKE '%[ownership/v2:%'
+           AND COALESCE(${alias}.notes, '') NOT LIKE '%[zb:%'
+           AND COALESCE(${alias}.notes, '') NOT LIKE '%[smartlead:%')`;
+}
+
 export const VERIFIABLE_IDS_SQL = `SELECT lc.id
        FROM leads.lead_candidates lc
        JOIN leads.contact_points cp ON cp.lead_id = lc.id
@@ -981,8 +1031,11 @@ export const VERIFIABLE_IDS_SQL = `SELECT lc.id
         AND cp.kind IN ('business_email', 'personal_email', 'youtube_email')
         AND cp.value ~ '^[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+$'
         AND COALESCE(cp.verified, false) = false
-        AND cp.verified_at IS NULL
-        AND COALESCE(cp.notes, '') NOT LIKE '%[ownership:%'
+        AND (
+              (cp.verified_at IS NULL
+               AND COALESCE(cp.notes, '') NOT LIKE '%[ownership:%')
+              OR ${STALE_OWNERSHIP_ONLY_SQL("cp")}
+            )
         AND NOT EXISTS (
               SELECT 1
                 FROM leads.contact_points ruled
@@ -990,7 +1043,8 @@ export const VERIFIABLE_IDS_SQL = `SELECT lc.id
                  AND lower(ruled.value) = lower(cp.value)
                  AND (ruled.verified_at IS NOT NULL
                       OR COALESCE(ruled.verified, false) = true
-                      OR COALESCE(ruled.notes, '') LIKE '%[ownership:%'))
+                      OR COALESCE(ruled.notes, '') LIKE '%[ownership:%')
+                 AND NOT ${STALE_OWNERSHIP_ONLY_SQL("ruled")})
         AND COALESCE(lc.do_not_contact, false) = false
       GROUP BY lc.id, lc.first_discovered_at
       ORDER BY lc.first_discovered_at ASC NULLS LAST

@@ -115,6 +115,50 @@ test('verify selector excludes contact points already ruled on', () => {
   assert.match(VERIFIABLE_IDS_SQL, /COALESCE\(lc\.do_not_contact, false\) = false/);
 });
 
+// 2026-12-20: a permanent verdict is only permanent while the gate that reached
+// it holds still. Until this morning the ownership gate judged an address
+// against `external_links` alone, blind to a site the engine itself had
+// resolved and filed, so it refused the collector's own work and retired it for
+// good — 479 of the 780 refusals on file sit on a domain matching a site held
+// for that same lead, behind a queue that was 0 leads deep. The widened gate
+// tags what it writes `[ownership/v2:`, and these three tests are what keep the
+// re-offer from becoming the credit-burning loop the three tests above exist to
+// prevent.
+test('verify selector re-offers a refusal from the pre-2026-12-20 ownership gate', () => {
+  // The old tag alone no longer retires a row for good.
+  assert.match(VERIFIABLE_IDS_SQL, /NOT LIKE '%\[ownership\/v2:%'/);
+  // An address today's gate has refused stays out, which is what terminates it:
+  // a re-offered row that fails again gains the v2 tag and never returns.
+  assert.ok(
+    (VERIFIABLE_IDS_SQL.match(/NOT LIKE '%\[ownership\/v2:%'/g) ?? []).length >= 2,
+    'the v2 tag must retire a row on both sides of the duplicate-address test',
+  );
+});
+
+test('verify selector never re-offers an address a standing gate ruled on', () => {
+  // ZeroBounce really answered about this address.
+  assert.match(VERIFIABLE_IDS_SQL, /NOT LIKE '%\[zb:%'/);
+  // It bounced or unsubscribed in the real world.
+  assert.match(VERIFIABLE_IDS_SQL, /NOT LIKE '%\[smartlead:%'/);
+  // Both must hold on the duplicate side too, or a lead re-selects every pass
+  // on a row its own duplicate retires.
+  for (const tag of [/NOT LIKE '%\[zb:%'/g, /NOT LIKE '%\[smartlead:%'/g]) {
+    assert.ok((VERIFIABLE_IDS_SQL.match(tag) ?? []).length >= 2, `${tag} missing on one side`);
+  }
+});
+
+test('the stale-ownership exception reads identically on both sides', () => {
+  // The per-row test and the duplicate-address test have to agree exactly, or a
+  // lead lands in the gap between them. Compare the two rendered clauses with
+  // only the table alias differing.
+  const clauses = VERIFIABLE_IDS_SQL.match(/COALESCE\((cp|ruled)\.verified, false\) = false\s*\n\s*AND COALESCE\(\1\.notes[\s\S]*?\[smartlead:%'\)/g) ?? [];
+  assert.equal(clauses.length, 2, 'expected the stale-ownership clause on both sides');
+  assert.equal(
+    clauses[0].replace(/\bcp\./g, 'X.').replace(/\s+/g, ' '),
+    clauses[1].replace(/\bruled\./g, 'X.').replace(/\s+/g, ' '),
+  );
+});
+
 // 2026-09-16, the same class a third time. The two marks above are written per
 // ROW; the verifier rules on an ADDRESS. A lead holding the same address twice
 // under two kinds (About-tab button → youtube_email, website scrape →
