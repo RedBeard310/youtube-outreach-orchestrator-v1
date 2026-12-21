@@ -5672,6 +5672,90 @@ export function debriefOutageAlarm(
   return { days, newest: today, oldest, reason: byDate.get(today) ?? null, run_key: `${today}:${days}` };
 }
 
+/**
+ * THE CREDENTIAL THE WHOLE SEND PATH HANGS ON (2026-12-21).
+ *
+ * One API key stands between this pipeline and every email it sends. On 2026-12-21 that
+ * key stopped being accepted and nothing alive said the words. The hourly inbox-health
+ * gate in automator had been answering `listMailboxes 401: Invalid API Key` since
+ * 12-20 10:46Z, the day's grounded metrics carried `band_gate_idle_reason: http 401 on
+ * /email-accounts/`, and neither was ever joined to the sentence that matters: nobody can
+ * send. Twenty-two hours later the morning send composed five emails at full price and
+ * lost all five at the POST.
+ *
+ * So read the gate's own log, which is the cheapest honest witness there is: it exercises
+ * the same key on a daily cadence, it is a plain file, and it already proved it holds the
+ * answer a day early.
+ *
+ * OBSERVATION, never an exit-7 anomaly. A refused key is replaced by a human in the shared
+ * env bank, which no agent may touch and no `claude -p` fix-agent can repair — spending one
+ * on it would buy a second description of the same wall.
+ *
+ * `gateLogTail` is the end of automator/logs/inbox-health-gate.log. Its two shapes:
+ *   `=== inbox-health gate OK (attempt 1) 2026-12-19T10:45:36Z ===`
+ *   `=== inbox-health gate — attempt 1/3 2026-12-20T10:46:42Z ===`
+ * A run is a refusal when its block carries a 401/403 on the key. A refusal only counts if
+ * it is NEWER than the last clean run, so a key that is fixed goes quiet by itself the
+ * next time the gate passes — nothing to reset, no flag to clear.
+ *
+ * Returns null when the log is missing, unreadable, or the newest word on the key is good.
+ */
+export function smartLeadKeyAlarm(opts: {
+  gateLogTail: string | null;
+  nowMs: number;
+}): { since: string; newest: string; hours: number; status: number | null; run_key: string } | null {
+  const tail = opts.gateLogTail;
+  if (!tail) return null;
+
+  // An em dash is banned in prose but this is automator's log format, not ours, and it
+  // writes one. Accept a plain hyphen too in case that repo ever tidies it.
+  const HEADER = /^=== inbox-health gate (OK \(attempt \d+\)|(?:—|-{1,2}) attempt \d+\/\d+) (\S+) ===$/;
+  const REFUSAL = /listMailboxes (401|403)\b|Invalid API Key/;
+
+  // `refused` and `status` are separate on purpose: SmartLead sometimes names the key
+  // without an HTTP code of its own, and a block that says `Invalid API Key` and nothing
+  // else is still a refusal. Collapsing the two loses exactly that line.
+  type Block = { ms: number; iso: string; ok: boolean; refused: boolean; status: number | null };
+  const blocks: Block[] = [];
+  for (const line of tail.split('\n')) {
+    const h = HEADER.exec(line.trim());
+    if (h) {
+      const ms = Date.parse(h[2]!);
+      if (Number.isFinite(ms)) {
+        blocks.push({
+          ms, iso: new Date(ms).toISOString(), ok: h[1]!.startsWith('OK'), refused: false, status: null,
+        });
+      }
+      continue;
+    }
+    const current = blocks.at(-1);
+    if (!current || current.ok || current.refused) continue;
+    const r = REFUSAL.exec(line);
+    if (!r) continue;
+    current.refused = true;
+    if (r[1]) current.status = Number(r[1]);
+  }
+  if (blocks.length === 0) return null;
+
+  const lastOkMs = blocks.filter((b) => b.ok).reduce((a, b) => Math.max(a, b.ms), -Infinity);
+  const refusals = blocks.filter((b) => !b.ok && b.refused && b.ms > lastOkMs);
+  if (refusals.length === 0) return null;
+
+  const since = refusals.reduce((a, b) => (b.ms < a.ms ? b : a));
+  const newest = refusals.reduce((a, b) => (b.ms > a.ms ? b : a));
+  const hours = (opts.nowMs - since.ms) / 3_600_000;
+  if (hours < 0) return null; // a stamp from the future is a clock fault, not a dead key
+  // Keyed on the day of the outage, so a standing refusal says its piece once a morning
+  // rather than every hour — the rule debriefOutageAlarm uses for the same reason.
+  return {
+    since: since.iso,
+    newest: newest.iso,
+    hours: Number(hours.toFixed(2)),
+    status: newest.status,
+    run_key: `${since.iso}:${Math.floor(hours / 24)}`,
+  };
+}
+
 const FATAL_PATTERNS: Array<[string, RegExp]> = [
   ['module_not_found', /ERR_MODULE_NOT_FOUND|Cannot find package/],
   ['missing_skill', /ENOENT[^\n]*\.claude\/skills/],

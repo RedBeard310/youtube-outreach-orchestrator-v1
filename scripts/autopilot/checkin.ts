@@ -24,7 +24,7 @@ import { summarizeToday, pacificDate } from './burn-ledger.js';
 import { countByReviewStatus } from '../../src/db.ts';
 // One reader for Siege's unit, shared with the debrief — see siegeUnitFacts(). Importing
 // this module is inert: its collection pass only runs when it is argv[1].
-import { chainGateSelfClearing, debriefOutageAlarm, enrichmentChainState, openRouterRunwayAlarm, siegeRunAlarm, siegeUnitFacts } from './debrief-data.ts';
+import { chainGateSelfClearing, debriefOutageAlarm, enrichmentChainState, openRouterRunwayAlarm, siegeRunAlarm, siegeUnitFacts, smartLeadKeyAlarm } from './debrief-data.ts';
 import {
   collectBookDepth,
   collectPassAttribution,
@@ -1845,6 +1845,34 @@ async function main(): Promise<void> {
       console.log(`[checkin ${day}] OBSERVATION autopilot_debrief_outage — ${outage.days} cycle(s) with no debrief, newest reason: ${outage.reason ?? 'unknown'}`);
     }
   } catch { /* an unreadable log dir must not be reported as a healthy debrief */ }
+
+  // --- 7g. THE ONE KEY THE WHOLE SEND PATH HANGS ON (2026-12-21) ---
+  //
+  // See smartLeadKeyAlarm() for the outage this closes. Free: one file read of automator's
+  // inbox-health gate log, no network, no database, no tokens. Observation and never an
+  // exit-7 anomaly — a refused key is replaced by a human in the shared env bank, which no
+  // agent may touch.
+  try {
+    const gateLog = join(AUTOMATOR_REPO, 'logs', 'inbox-health-gate.log');
+    const tail = existsSync(gateLog) ? readFileSync(gateLog, 'utf8').slice(-20000) : null;
+    const key = smartLeadKeyAlarm({ gateLogTail: tail, nowMs: Date.now() });
+    if (key && !alreadyObserved('smartlead_key_refused', key.run_key)) {
+      appendFileSync(OBSERVATIONS, JSON.stringify({
+        ts: new Date().toISOString(), kind: 'smartlead_key_refused',
+        run_key: key.run_key, pass_key: key.run_key,
+        since: key.since, newest: key.newest, hours: key.hours, status: key.status, parked,
+        detail: `SmartLead has refused the API key since ${key.since} (${key.hours.toFixed(1)}h, newest refusal `
+          + `${key.newest}${key.status === null ? '' : `, http ${key.status}`}). Nothing can be sent while it stands: `
+          + 'the inbox-health gate cannot read the fleet, the band gate judges nobody, and every push is refused at the '
+          + 'POST. Leads are not harmed. Since 2026-12-21 the send path refuses before compose and leaves every row '
+          + 'parked and send-ready. The repair is a new SMARTLEAD_API_KEY in the shared env bank, which is '
+          + 'operator-managed: no agent may write it, so this is reported and not escalated to a fix-agent. '
+          + 'It clears itself the next time the gate passes.',
+        free: true,
+      }) + '\n');
+      console.log(`[checkin ${day}] OBSERVATION smartlead_key_refused — refused for ${key.hours.toFixed(1)}h, since ${key.since}`);
+    }
+  } catch { /* an unreadable gate log must not be reported as a dead key */ }
 
   // Discovery is paused on Casey's instruction, so anything that only describes a
   // stopped lane is expected, not an anomaly. Everything else still escalates.
