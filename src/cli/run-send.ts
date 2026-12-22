@@ -94,6 +94,12 @@ async function main() {
     console.log(
       `[send] done — attempted=${result.attempted} sent=${sent ?? '?'} failed=${failed ?? '?'} exit=${result.exit_code}`,
     );
+    // A send that died before its tally used to end on that line and nothing else, so
+    // the one run that lost every lead looked like the one that sent them all. Say the
+    // reason out loud as well as writing it down (2026-12-22).
+    if (result.error && !result.outcomes) {
+      console.error(`[send] the send path died before reporting: ${result.error}`);
+    }
     // The child exits 0 even when every lead failed, so a bad send is silent
     // unless something says so here. A failed lead keeps its written email and is
     // picked up by the next send (see fireResumeStage in ../db.ts) — the

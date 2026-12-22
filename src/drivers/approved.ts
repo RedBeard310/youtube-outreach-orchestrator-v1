@@ -40,6 +40,70 @@ export function parseFinalTally(output: string): Record<string, number> | null {
   return Object.keys(counts).length ? counts : null;
 }
 
+// WHY A SEND DIED, WHEN THE TALLY NEVER PRINTED (2026-12-22).
+//
+// parseFinalTally covers the child that finishes and reports. It does not cover the
+// child that dies first. On 2026-12-22 the morning send took 8 parked leads, the email
+// repo exited 1 before printing a tally, and the JSONL line read
+// `send_exit: 1, send_error: null, send_sent: null, send_failed: null`. The child's
+// output went to the terminal, which is a session nobody keeps, so the only durable
+// record of a money-path failure said nothing at all about it. `error` was null because
+// RunResult.error is set only when the SPAWN fails — a process that runs and exits 1
+// never touches it.
+//
+// So when the money path exits non-zero with no tally, keep the end of what it said.
+// Prefer lines that name a fault, because the tail of an npm run is usually npm's own
+// "exited with code 1" boilerplate and not the reason.
+//
+// REDACTED ON THE WAY OUT. This string is written to a log file that gets committed,
+// and the child is talking to APIs that take keys. Anything shaped like a credential is
+// replaced before it can be stored. The house rule is that a key value is never printed,
+// echoed, logged or committed, and a diagnostic is not an exception to it.
+const FAULT_LINE =
+  /\b(error|fatal|failed|refused|unauthorized|forbidden|invalid|timeout|ENOTFOUND|ECONN\w*|EAI_AGAIN|throw|exception|\b[45]\d\d\b)/i;
+// npm's own epilogue describes the exit, never the cause.
+// `ERR!` ends in punctuation, so a trailing \b after it never matches a following
+// space. Keep the word-boundary on the word-shaped variants only.
+const NPM_NOISE = /^npm (?:ERR!|(?:error|notice|warn)\b)|exited with code|^\s*$/i;
+const SECRET_SHAPED = [
+  // key=value / "key": "value" for anything named like a credential.
+  /\b([A-Za-z0-9_]*(?:api[_-]?key|apikey|token|secret|password|passwd|authorization|bearer)[A-Za-z0-9_]*)(\s*[=:]\s*"?)([^\s",}]{8,})/gi,
+  // Bare provider-shaped tokens that carry no name beside them.
+  /\b(sk-|rk_|key-|AIza)[A-Za-z0-9_\-]{12,}/g,
+];
+
+export function redactSecrets(text: string): string {
+  let out = text;
+  out = out.replace(SECRET_SHAPED[0], (_m, name, sep) => `${name}${sep}[redacted]`);
+  out = out.replace(SECRET_SHAPED[1], '[redacted]');
+  return out;
+}
+
+/**
+ * Build a one-string reason from a dead child's captured output, or null when it said
+ * nothing worth keeping. `maxChars` bounds what reaches the log line.
+ */
+export function describeChildFailure(
+  stdout: string,
+  stderr: string,
+  maxChars = 400,
+): string | null {
+  // stderr last: a fault usually ends up there, and the tail is the freshest word.
+  const lines = `${stdout}\n${stderr}`
+    .split('\n')
+    .map(l => l.trim())
+    .filter(l => l && !NPM_NOISE.test(l));
+  if (lines.length === 0) return null;
+
+  const faults = lines.filter(l => FAULT_LINE.test(l));
+  // Three lines is enough to carry a message and the call that raised it, and short
+  // enough that a log line stays readable.
+  const picked = (faults.length ? faults : lines).slice(-3);
+
+  const joined = redactSecrets(picked.join(' | '));
+  return joined.length > maxChars ? `${joined.slice(0, maxChars - 1)}…` : joined;
+}
+
 // Read one status out of a parsed tally.
 //
 // A parsed tally is a COMPLETE statement: the email repo prints a line per status it saw,
@@ -102,7 +166,16 @@ async function runOutreach(
   // is unchanged; it just also keeps a copy to read the tally out of.
   const result = await runChildCapture('npm', args, repoPath);
   const outcomes = parseFinalTally(`${result.stdout}\n${result.stderr}`);
-  return { attempted: leads.length, exit_code: result.exit_code, error: result.error, outcomes };
+  // A child that ran and died without a tally leaves `error` unset (see
+  // describeChildFailure). Fill it from what it actually said, so the JSONL line keeps
+  // the reason after the terminal is gone. A real spawn error already in `error` wins —
+  // it is the more precise statement, and the child printed nothing in that case anyway.
+  const error =
+    result.error ??
+    (outcomes === null && result.exit_code !== 0
+      ? describeChildFailure(result.stdout, result.stderr) ?? undefined
+      : undefined);
+  return { attempted: leads.length, exit_code: result.exit_code, error, outcomes };
 }
 
 // PREP (runs on the tick): find -> verify -> enrich, then park each lead at
