@@ -5004,6 +5004,18 @@ function readBandGateLog(): string | null {
   } catch { return null; }
 }
 
+/** The inbox-health GATE's log — a different file from the band gate's above, and the
+ *  cheapest honest witness to whether SmartLead still accepts our API key: it exercises the
+ *  key on a daily cadence and writes a plain block per attempt. Tail only, same reasoning.
+ *  Filesystem only, and an unreadable log is a null, never a working key. */
+function readGateLogTail(): string | null {
+  const f = join(AUTOMATOR_REPO, 'logs', 'inbox-health-gate.log');
+  if (!existsSync(f)) return null;
+  try {
+    return readFileSync(f, 'utf8').slice(-20_000);
+  } catch { return null; }
+}
+
 // Last cycle's `seeds_advanced` per lane, read out of the debrief snapshot this script
 // wrote 24h ago. Returns an empty map when that file is missing or unreadable (first run
 // after a deploy, a skipped cycle) — an absent baseline reports nulls, never a false alarm.
@@ -5459,12 +5471,20 @@ export function summarizeSendLines(
   sent_sum: number | null;
   failed_sum: number | null;
   dry_runs_excluded: number;
+  nonzero_exits: number;
+  untallied_runs: number;
+  newest_error: string | null;
+  newest_error_at: string | null;
 } {
   let runs = 0;
   let attempted = 0;
   let sent: number | null = null;
   let failed: number | null = null;
   let dry = 0;
+  let nonzeroExits = 0;
+  let untallied = 0;
+  let newestError: string | null = null;
+  let newestErrorAt: string | null = null;
   for (const e of lines) {
     const ts = typeof e.ts === 'string' ? e.ts : '';
     if (ts < sinceISO || ts >= untilISO) continue;
@@ -5478,8 +5498,26 @@ export function summarizeSendLines(
     // confusion that let a batch lose ten finished emails unnoticed.
     if (typeof e.send_sent === 'number') sent = (sent ?? 0) + e.send_sent;
     if (typeof e.send_failed === 'number') failed = (failed ?? 0) + e.send_failed;
+    if (typeof e.send_exit === 'number' && e.send_exit !== 0) nonzeroExits += 1;
+    if (typeof e.send_sent !== 'number' && typeof e.send_failed !== 'number') untallied += 1;
+    // Newest wins, so a morning that failed and was re-run by hand reports the last word
+    // rather than the first. A blank string is not a reason.
+    if (typeof e.send_error === 'string' && e.send_error.trim() !== '' && ts >= (newestErrorAt ?? '')) {
+      newestError = e.send_error.trim();
+      newestErrorAt = ts;
+    }
   }
-  return { runs, attempted_sum: attempted, sent_sum: sent, failed_sum: failed, dry_runs_excluded: dry };
+  return {
+    runs,
+    attempted_sum: attempted,
+    sent_sum: sent,
+    failed_sum: failed,
+    dry_runs_excluded: dry,
+    nonzero_exits: nonzeroExits,
+    untallied_runs: untallied,
+    newest_error: newestError,
+    newest_error_at: newestErrorAt,
+  };
 }
 
 function orchestratorSendLog(sinceISO: string, untilISO: string): {
@@ -5488,6 +5526,10 @@ function orchestratorSendLog(sinceISO: string, untilISO: string): {
   sent_sum: number | null;
   failed_sum: number | null;
   dry_runs_excluded: number;
+  nonzero_exits: number;
+  untallied_runs: number;
+  newest_error: string | null;
+  newest_error_at: string | null;
 } {
   const lines: Array<Record<string, unknown>> = [];
   for (const f of readdirSync(LOGS)) {
@@ -5753,6 +5795,61 @@ export function smartLeadKeyAlarm(opts: {
     hours: Number(hours.toFixed(2)),
     status: newest.status,
     run_key: `${since.iso}:${Math.floor(hours / 24)}`,
+  };
+}
+
+/**
+ * THE SAME KEY, IN THE GROUNDED SNAPSHOT (2026-12-23).
+ *
+ * smartLeadKeyAlarm() above has said this out loud hourly since 2026-12-21 and the daily
+ * snapshot never carried a word of it. The nearest thing in the file was
+ * `send_plan.fleet.band_gate_idle_reason: http 401 on /email-accounts/`, which is the band
+ * gate explaining why IT judged nobody — a reader has to already know the two are the same
+ * credential to get from there to "nothing can be sent", and has to open automator's log by
+ * hand to learn for how long. Three consecutive debriefs did exactly that by hand.
+ *
+ * So publish it: one file read, no network, no credential of our own.
+ *
+ * `refused` is the field to read first and it is deliberately three-valued. True is a
+ * standing refusal. False is the gate's newest word being good, which clears itself with no
+ * flag to reset. NULL is an unreadable or missing gate log, which is unknown and must never
+ * read as a working key — the house rule that `band_gate_stale` was added for, one credential
+ * down.
+ */
+export function smartLeadKeyFacts(opts: {
+  gateLogTail: string | null;
+  nowMs: number;
+}): {
+  refused: boolean | null;
+  since: string | null;
+  newest: string | null;
+  hours: number | null;
+  status: number | null;
+  gate_log_found: boolean;
+} {
+  if (!opts.gateLogTail) {
+    return { refused: null, since: null, newest: null, hours: null, status: null, gate_log_found: false };
+  }
+  const alarm = smartLeadKeyAlarm(opts);
+  if (!alarm) {
+    // The alarm returns null for two different things: a key the gate is happy with, and a
+    // log it could not parse a single run out of. Only the first is a false. A tail holding
+    // no run header at all is a log this reader does not understand, and saying "not
+    // refused" about it is the one answer that cannot be allowed.
+    const parsable = /^=== inbox-health gate /m.test(opts.gateLogTail);
+    return {
+      refused: parsable ? false : null,
+      since: null, newest: null, hours: null, status: null,
+      gate_log_found: true,
+    };
+  }
+  return {
+    refused: true,
+    since: alarm.since,
+    newest: alarm.newest,
+    hours: alarm.hours,
+    status: alarm.status,
+    gate_log_found: true,
   };
 }
 
@@ -7773,6 +7870,13 @@ async function main(): Promise<void> {
     readBandGateLog(),
   );
 
+  // The one credential the whole send path hangs on (2026-12-23). One file read, the same
+  // witness the hourly check-in uses, and it degrades to nulls on an unreadable log.
+  const smartLeadKey = smartLeadKeyFacts({
+    gateLogTail: readGateLogTail(),
+    nowMs: Date.parse(untilISO),
+  });
+
   // Supply-health — surface the persistent term-supply outage the finder can't self-heal.
   const obs = readObservations();
   const blockStart = ongoingEpisodeStart(obs, 'autocomplete_blocked', sinceMs);
@@ -7901,6 +8005,25 @@ async function main(): Promise<void> {
         'delivered volume — for that run youtube-email-outreach-v1/scripts/sl-sent-per-day.ts. ' +
         'orchestrator_log covers only sends this repo launched; a batch driven by hand from ' +
         'the email repo shows up in total and not there, and the difference is the point. ' +
+        'AND READ orchestrator_log.newest_error BEFORE READING A NULL sent_sum AS A ' +
+        'MYSTERY (2026-12-23): a send that dies before it prints a tally leaves sent_sum ' +
+        'and failed_sum null, and until today that was the whole of what this block could ' +
+        'say about it. The reason was already on disk. On 12-22 the morning send took 8 ' +
+        'parked leads and exited 1 with send_error:null, the fix that morning taught the ' +
+        'orchestrator to keep the child\'s own last words, and on 12-23 the very same ' +
+        'shape logged "ABORT: SmartLead refused the API key: 401 Unauthorized on ' +
+        '/email-accounts/" — then this summary dropped it on the floor, so the grounded ' +
+        'snapshot published attempted_sum:8 beside two nulls for the second morning ' +
+        'running: a reason written into a log one morning and discarded before the reader ' +
+        'sees it the next, inside the money path. The three readings differ and ' +
+        'the field says which: nonzero_exits is how many runs the child failed, ' +
+        'untallied_runs is how many printed no tally at all (which is exactly why the sums ' +
+        'are null), and newest_error / newest_error_at carry the last reason any failing ' +
+        'run gave, redacted at the point it was written. 8 leads refused at a preflight ' +
+        'before a word was composed and 8 emails written at full price and lost at the ' +
+        'POST are the same attempted_sum and a different morning. newest_error is null ' +
+        'when no run in the window failed OR when a failing run said nothing: unknown and ' +
+        'not clean, so read it beside nonzero_exits rather than on its own. ' +
         'READ first_touch BEFORE CALLING A LOSSLESS PUSH A GOOD DAY (2026-10-17): total ' +
         'counts emails and cannot say whether any of them reached a person who had never ' +
         'heard from us. On 2026-10-15 and 10-16, 242 emails went out, both pushes lost ' +
@@ -7947,7 +8070,12 @@ async function main(): Promise<void> {
     },
     // Why the cycle sent what it sent. sent_today counts emails; this says whether a
     // batch was written and left standing. See the block comment on siegePlanFacts().
-    send_plan: { ...sendPlan, fleet },
+    //
+    // smartlead_key is the credential all of it hangs on, read off the inbox-health gate's
+    // own log (see smartLeadKeyFacts). READ IT BEFORE EVERY OTHER FIELD IN THIS BLOCK: with
+    // the key refused, a plan, a slot, a band and a mailbox allowance are all descriptions
+    // of a door that will not open. refused:null is an unreadable gate log, never a good key.
+    send_plan: { ...sendPlan, smartlead_key: smartLeadKey, fleet },
     // What the Bloodhound recovery lane produced this cycle. Its collect pass is the
     // pipeline's only lead-producing process while discovery is paused, so a debrief
     // that can't see its yield can't tell a picked-over book from a broken lane.

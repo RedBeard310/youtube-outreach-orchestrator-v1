@@ -247,26 +247,31 @@ ok('pre-ce5abf1 line counts the run but leaves the tally unknown',
   summarizeSendLines(
     [{ ts: '2026-09-24T07:20:32.262Z', dry_run: false, manual_send_run: true, send_attempted: 18, send_exit: 0 }],
     SINCE, UNTIL),
-  { runs: 1, attempted_sum: 18, sent_sum: null, failed_sum: null, dry_runs_excluded: 0 });
+  { runs: 1, attempted_sum: 18, sent_sum: null, failed_sum: null, dry_runs_excluded: 0,
+    nonzero_exits: 0, untallied_runs: 1, newest_error: null, newest_error_at: null });
 // A clean send reports zero failures as zero, not as "no idea".
 ok('a measured clean send sums failed to 0, not null',
   summarizeSendLines(
     [{ ts: '2026-09-25T06:00:00.000Z', dry_run: false, manual_send_run: true, send_attempted: 10, send_sent: 10, send_failed: 0 }],
     SINCE, UNTIL),
-  { runs: 1, attempted_sum: 10, sent_sum: 10, failed_sum: 0, dry_runs_excluded: 0 });
+  { runs: 1, attempted_sum: 10, sent_sum: 10, failed_sum: 0, dry_runs_excluded: 0,
+    nonzero_exits: 0, untallied_runs: 0, newest_error: null, newest_error_at: null });
 ok('dry runs are excluded and counted separately',
   summarizeSendLines(
     [{ ts: '2026-09-24T07:36:10.839Z', dry_run: true, manual_send_run: true, send_attempted: 10 }],
     SINCE, UNTIL),
-  { runs: 0, attempted_sum: 0, sent_sum: null, failed_sum: null, dry_runs_excluded: 1 });
+  { runs: 0, attempted_sum: 0, sent_sum: null, failed_sum: null, dry_runs_excluded: 1,
+    nonzero_exits: 0, untallied_runs: 0, newest_error: null, newest_error_at: null });
 ok('lines outside the cycle window are ignored',
   summarizeSendLines(
     [{ ts: '2026-09-25T07:20:33.098Z', dry_run: false, manual_send_run: true, send_attempted: 10, send_sent: 10 }],
     SINCE, UNTIL),
-  { runs: 0, attempted_sum: 0, sent_sum: null, failed_sum: null, dry_runs_excluded: 0 });
+  { runs: 0, attempted_sum: 0, sent_sum: null, failed_sum: null, dry_runs_excluded: 0,
+    nonzero_exits: 0, untallied_runs: 0, newest_error: null, newest_error_at: null });
 ok('a tick line is not a send',
   summarizeSendLines([{ ts: '2026-09-24T09:00:00.000Z', dry_run: false, approved_prepped: 4 }], SINCE, UNTIL),
-  { runs: 0, attempted_sum: 0, sent_sum: null, failed_sum: null, dry_runs_excluded: 0 });
+  { runs: 0, attempted_sum: 0, sent_sum: null, failed_sum: null, dry_runs_excluded: 0,
+    nonzero_exits: 0, untallied_runs: 0, newest_error: null, newest_error_at: null });
 // The whole point: two real sends, only one of which this repo launched. The gap between
 // attempted_sum and the database count is what says work ran outside the loop.
 ok('two runs sum, and a partly-measured cycle keeps the measured part',
@@ -274,7 +279,8 @@ ok('two runs sum, and a partly-measured cycle keeps the measured part',
     { ts: '2026-09-24T07:20:32.262Z', dry_run: false, manual_send_run: true, send_attempted: 18, send_exit: 0 },
     { ts: '2026-09-24T19:00:00.000Z', dry_run: false, manual_send_run: true, send_attempted: 8, send_sent: 8, send_failed: 0 },
   ], SINCE, UNTIL),
-  { runs: 2, attempted_sum: 26, sent_sum: 8, failed_sum: 0, dry_runs_excluded: 0 });
+  { runs: 2, attempted_sum: 26, sent_sum: 8, failed_sum: 0, dry_runs_excluded: 0,
+    nonzero_exits: 0, untallied_runs: 1, newest_error: null, newest_error_at: null });
 
 // sendPlanHealth / siegePlanFacts / cyclePacificDay — telling "nobody approved the
 // batch" apart from "nothing to send". The 2026-09-29 shape is the first case.
@@ -1220,7 +1226,10 @@ ok('an unreadable log is unknown, not a healthy chain',
   enrichmentChainState(null, '2026-11-17T08:00:00Z'),
   { state: null, state_at: null, blocked: null, blocked_since: null,
     blocked_hours: null, last_line_at: null, silent_hours: null,
-    gate_reason: null, gate_self_clearing: null });
+    gate_reason: null, gate_self_clearing: null,
+    // Added 2026-12-22 with the inflow reading. An unreadable log cannot say how much work
+    // a block is holding either, so these are null for the same reason as everything above.
+    blocked_inflow_count: null, blocked_inflow_pool: null, blocked_inflow_at: null });
 
 // A gate that will never clear itself must not read as one that will (2026-12-18).
 // The real 12-16 freeze: Decodo answered 403 "User is disabled, please contact support"
