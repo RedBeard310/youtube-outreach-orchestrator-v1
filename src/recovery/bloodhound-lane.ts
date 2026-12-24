@@ -1192,8 +1192,27 @@ export async function runBloodhoundLane(opts: LaneOpts): Promise<void> {
       } else {
         const r = await runBloodhound(opts.emailRepoPath, [
           '--lead-ids', ids.join(','), '--verify', '--verify-only',
-        ]);
-        opts.log({ event: 'bloodhound_verify', leads: ids.length, exit: r.exit_code });
+        ], 20 * 60_000, true);
+        // The child's own tally, so this event says what the pass DID and not just
+        // that it ran. Null fields mean the summary line was absent, never zero.
+        // See parseVerifyTally().
+        const tally = parseVerifyTally(r.output);
+        opts.log({
+          event: 'bloodhound_verify',
+          leads: ids.length,
+          exit: r.exit_code,
+          ...(tally
+            ? {
+              verify_checked: tally.checked,
+              verify_ownership_rejected: tally.ownership_rejected,
+              verify_valid_email: tally.valid_email,
+              verify_flipped: tally.flipped,
+              verify_no_deliverable: tally.no_deliverable,
+              verify_credits_exhausted: tally.credits_exhausted,
+              ...(tally.skipped_line ? { verify_skipped_line: tally.skipped_line } : {}),
+            }
+            : { verify_tally: null }),
+        });
         // Stamp the cadence only on success; a failed child should be retried
         // next pass, not deferred a full interval.
         if (r.exit_code === 0) {
@@ -1360,6 +1379,86 @@ export async function runBloodhoundLane(opts: LaneOpts): Promise<void> {
   }
 }
 
+/**
+ * WHAT A VERIFY PASS ACTUALLY DID WAS JOURNAL-ONLY (2026-12-24).
+ *
+ * The verify half is where a recovered address becomes a sendable lead, and the
+ * `bloodhound_verify` event recorded two things about it: how many leads were queued
+ * and the child's exit code. Everything that decides the day — how many addresses were
+ * checked, how many the ownership guard threw out before spending a ZeroBounce credit,
+ * how many held a valid address, and how many of those actually flipped to
+ * approved_hold — was printed by the child to stdout and went nowhere but journald,
+ * which rotates. The collect half has had its own log file since September for exactly
+ * this reason; the half that parks people had none.
+ *
+ * Measured on the 2026-12-23 cycle: six verify runs, four of them `skipped:
+ * no_pending_email_points`, and the two that ran reported "1 addresses checked, 1
+ * rejected on ownership before checking, 1 flipped" and "3 addresses checked, 0
+ * rejected, 3 flipped". That is the whole of the day's four parks and the one lead that
+ * never got a ruling, and reading it took `journalctl -u recovery-lane`. The snapshot
+ * published `parked_today: 4` with no cause attached and `email_points_added: 6` on 5
+ * people against 4 parks, with nothing able to say where the fifth went.
+ *
+ * Two of these numbers can only be read here. `valid_email` minus `flipped` is the
+ * cohort the v2 hold gate is holding, which is precisely what the re-score pass below
+ * exists to release, and `credits_exhausted` is ZeroBounce running dry — a pass that
+ * stops part-way through its batch and still exits 0, which is a money-path failure
+ * that currently reads as a quiet lane.
+ *
+ * Parses the child's own summary line rather than re-deriving anything, so this file
+ * and the CLI cannot disagree about the same pass. Every field is null when the line
+ * is absent (an older CLI, a killed child, a crash before the summary): unknown, and
+ * never a pass that ruled on nobody.
+ */
+export type VerifyTally = {
+  checked: number;
+  ownership_rejected: number;
+  valid_email: number;
+  flipped: number;
+  no_deliverable: number;
+  dry_run: boolean;
+  credits_exhausted: boolean;
+  skipped_line: string | null;
+};
+
+export function parseVerifyTally(text: string): VerifyTally | null {
+  // Newest summary wins; a pass prints exactly one, but a re-run inside one capture
+  // must not report the first run's numbers.
+  const lines = text.split('\n');
+  let summary: string | null = null;
+  let skippedLine: string | null = null;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (/^Verify: /.test(line)) { summary = line; skippedLine = null; }
+    else if (summary && /^skipped:/.test(line)) skippedLine = line.slice(0, 200);
+  }
+  if (!summary) return null;
+  const num = (re: RegExp): number | null => {
+    const m = summary!.match(re);
+    return m ? Number(m[1]) : null;
+  };
+  const checked = num(/(\d+) addresses checked/);
+  const rejected = num(/(\d+) rejected on ownership/);
+  const valid = num(/(\d+) leads with a valid email/);
+  const flipped = num(/(\d+) flipped/);
+  const noDeliverable = num(/(\d+) had no deliverable address/);
+  // A summary missing any of its five counters is a wording change, not a zero day.
+  if (checked === null || rejected === null || valid === null
+    || flipped === null || noDeliverable === null) return null;
+  return {
+    checked,
+    ownership_rejected: rejected,
+    valid_email: valid,
+    flipped,
+    no_deliverable: noDeliverable,
+    dry_run: /\(dry run\)/.test(summary),
+    // The CLI breaks out of its loop on this and still exits 0, so the batch is
+    // truncated with no other trace.
+    credits_exhausted: /ZeroBounce out of credits/.test(text),
+    skipped_line: skippedLine,
+  };
+}
+
 /** Awaited bloodhound run (used by the verify pass). Watchdog-killed after
  * VERIFY_TIMEOUT_MS so a hung CLI can never block the campaign finish block
  * indefinitely; a kill reports a non-zero exit, which skips the cadence
@@ -1368,22 +1467,42 @@ function runBloodhound(
   cwd: string,
   extraArgs: string[],
   timeoutMs = 20 * 60_000,
-): Promise<{ exit_code: number | null }> {
-  return runChild(['npm', 'run', 'bloodhound', '--', ...extraArgs], cwd, timeoutMs);
+  capture = false,
+): Promise<{ exit_code: number | null; output: string }> {
+  return runChild(['npm', 'run', 'bloodhound', '--', ...extraArgs], cwd, timeoutMs, capture);
 }
 
 /** Awaited child process with the same watchdog: a kill or a spawn failure
- * reports a non-zero exit instead of hanging or throwing. */
+ * reports a non-zero exit instead of hanging or throwing.
+ *
+ * `capture` pipes the child's output and tees it straight back out, so the journal
+ * reads exactly as it did before and the caller also gets the text. Capture is
+ * opt-in because only the verify pass needs it; everything else keeps 'inherit',
+ * where a long-running child cannot fill a buffer in this process. */
 function runChild(
   argv: string[],
   cwd: string,
   timeoutMs: number,
-): Promise<{ exit_code: number | null }> {
+  capture = false,
+): Promise<{ exit_code: number | null; output: string }> {
   return new Promise((resolvePromise) => {
-    const child = spawn(argv[0], argv.slice(1), { cwd, stdio: 'inherit' });
+    const child = spawn(argv[0], argv.slice(1), {
+      cwd,
+      stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'inherit',
+    });
+    let output = '';
+    if (capture) {
+      // Bounded: the summary is the last thing printed, so keep the tail.
+      const take = (chunk: Buffer, sink: NodeJS.WriteStream) => {
+        sink.write(chunk);
+        output = (output + chunk.toString('utf8')).slice(-64_000);
+      };
+      child.stdout?.on('data', (c: Buffer) => take(c, process.stdout));
+      child.stderr?.on('data', (c: Buffer) => take(c, process.stderr));
+    }
     const watchdog = setTimeout(() => { child.kill('SIGTERM'); }, timeoutMs);
-    child.on('exit', (code) => { clearTimeout(watchdog); resolvePromise({ exit_code: code }); });
-    child.on('error', () => { clearTimeout(watchdog); resolvePromise({ exit_code: null }); });
+    child.on('exit', (code) => { clearTimeout(watchdog); resolvePromise({ exit_code: code, output }); });
+    child.on('error', () => { clearTimeout(watchdog); resolvePromise({ exit_code: null, output }); });
   });
 }
 

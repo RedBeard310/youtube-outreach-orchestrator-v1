@@ -5452,6 +5452,102 @@ function cycleCampaignEvents(sinceISO: string, untilISO: string): Array<Record<s
   return ev;
 }
 
+// WHAT THE VERIFY HALF OF THE RECOVERY LANE DID, WHICH NOTHING PUBLISHED (2026-12-24).
+//
+// The collect half has `site_resolution` with a per-pass breakdown. The verify half —
+// the step where a recovered address becomes a lead that can be emailed — had one field
+// in the whole snapshot, `last_verify_at`, a timestamp. So the only lane still producing
+// sendable people published WHEN it last ran and nothing about what happened.
+//
+// On the 2026-12-23 cycle it ran six times. Four found nothing to check; the two that ran
+// reported 4 addresses checked, 1 thrown out by the ownership guard before a ZeroBounce
+// credit was spent, and 4 leads flipped into approved_hold. Those 4 flips ARE
+// `parked_today: 4`, the single headline figure of the day, and the snapshot carried it
+// with no cause attached: the reader had to infer it from the status-population delta and
+// then guess which of the 5 people with a new address was the one that did not park.
+// Reading it took `journalctl -u recovery-lane`, which rotates.
+//
+// Three of these distinguish days that otherwise read identically:
+//  - `skipped_no_pending` separates a verify pass that never ran from one that ran and
+//    rejected everybody. Both publish zero flips today.
+//  - `held_by_hold_gate` is addresses that verified fine and still did not park, which is
+//    the v2 hold gate waiting on a re-score. That cohort is what the lane's own re-score
+//    pass exists to release, and a standing one means the release is not working.
+//  - `credits_exhausted_runs` is ZeroBounce running dry: the CLI breaks out of its loop
+//    part-way through the batch and still exits 0, so it reads as a quiet lane.
+//
+// Every sum is null when no run in the window reported a tally (events written before
+// 2026-12-24 carry none), because an unmeasured pass must never read as a pass that
+// ruled on nobody — the same rule as `sent_sum` below.
+export function summarizeVerifyEvents(
+  ev: Array<Record<string, unknown>>,
+): {
+  runs: number;
+  runs_with_work: number;
+  skipped_no_pending: number;
+  leads_queued: number;
+  addresses_checked: number | null;
+  ownership_rejected: number | null;
+  valid_email: number | null;
+  flipped: number | null;
+  no_deliverable: number | null;
+  held_by_hold_gate: number | null;
+  credits_exhausted_runs: number;
+  failed_runs: number;
+  untallied_runs: number;
+  newest_skipped_line: string | null;
+  newest_at: string | null;
+} {
+  let runs = 0, withWork = 0, skippedNoPending = 0, leads = 0;
+  let creditsOut = 0, failed = 0, untallied = 0;
+  let checked: number | null = null, rejected: number | null = null;
+  let valid: number | null = null, flipped: number | null = null, noDeliv: number | null = null;
+  let newestSkipped: string | null = null, newestAt: string | null = null;
+  const addTo = (acc: number | null, v: unknown) =>
+    typeof v === 'number' ? (acc ?? 0) + v : acc;
+  for (const e of ev) {
+    if (e.event !== 'bloodhound_verify') continue;
+    // A dry-run pass spends nothing and flips nobody; counting it would inflate the
+    // queue depth with work that was never offered.
+    if (e.dry_run === true) continue;
+    // An `error` event is the lane failing before it could dispatch at all.
+    if (typeof e.error === 'string') { runs += 1; failed += 1; continue; }
+    runs += 1;
+    const ts = typeof e.ts === 'string' ? e.ts : null;
+    if (ts && (!newestAt || ts > newestAt)) newestAt = ts;
+    if (e.skipped === 'no_pending_email_points') { skippedNoPending += 1; continue; }
+    withWork += 1;
+    leads += typeof e.leads === 'number' ? e.leads : 0;
+    if (typeof e.exit === 'number' && e.exit !== 0) failed += 1;
+    if (typeof e.verify_checked !== 'number') { untallied += 1; continue; }
+    checked = addTo(checked, e.verify_checked);
+    rejected = addTo(rejected, e.verify_ownership_rejected);
+    valid = addTo(valid, e.verify_valid_email);
+    flipped = addTo(flipped, e.verify_flipped);
+    noDeliv = addTo(noDeliv, e.verify_no_deliverable);
+    if (e.verify_credits_exhausted === true) creditsOut += 1;
+    if (typeof e.verify_skipped_line === 'string') newestSkipped = e.verify_skipped_line;
+  }
+  return {
+    runs,
+    runs_with_work: withWork,
+    skipped_no_pending: skippedNoPending,
+    leads_queued: leads,
+    addresses_checked: checked,
+    ownership_rejected: rejected,
+    valid_email: valid,
+    flipped,
+    no_deliverable: noDeliv,
+    // Unknown unless BOTH sides were measured; a null here is never a clean release.
+    held_by_hold_gate: valid !== null && flipped !== null ? valid - flipped : null,
+    credits_exhausted_runs: creditsOut,
+    failed_runs: failed,
+    untallied_runs: untallied,
+    newest_skipped_line: newestSkipped,
+    newest_at: newestAt,
+  };
+}
+
 // What this repo's own JSONL recorded about sending inside the cycle (2026-09-25).
 //
 // WHY, and why it is reported NEXT TO the database count rather than instead of it:
@@ -7776,6 +7872,13 @@ async function main(): Promise<void> {
 
   const parkedStart = parkedAtCycleStart(sinceISO);
 
+  // The verify half of the recovery lane, read off the same campaign JSONL the rest of
+  // this block uses. Dry sessions are left in deliberately: summarizeVerifyEvents drops
+  // dry verify passes by their own flag, and a verify pass dispatched by the timer is
+  // not inside a campaign session at all, so withoutDryRunSessions' positional rule
+  // would silently discard it.
+  const laneVerify = summarizeVerifyEvents(evAll);
+
   const sendLog = orchestratorSendLog(sinceISO, untilISO);
   const cycleDay = cyclePacificDay(sinceISO);
   // THE BURN LEDGER IS KEYED BY PACIFIC DAY, AND THIS READ THE WRONG ONE (2026-12-17).
@@ -8127,6 +8230,12 @@ async function main(): Promise<void> {
       collect_laps: laneState.collectLaps ?? null,
       last_collect_at: laneState.lastCollectAt ?? null,
       last_verify_at: laneState.lastVerifyAt ?? null,
+      // What the verify half DID, not just when it last ran. last_verify_at above is a
+      // timestamp and was the only thing this block said about the step that parks
+      // people. See summarizeVerifyEvents() for the 2026-12-23 cycle that made the
+      // difference load-bearing — its four flips were the whole of parked_today and
+      // lived only in journald.
+      verify: laneVerify,
       site_resolution: laneSite,
       // A METHOD CAN GO COMPLETELY DEAD AND EVERY OTHER FIELD HERE STAYS NORMAL
       // (2026-10-12). `18-rdap` wrote 336 points on 18-19 Aug, the lane's eighth-biggest
@@ -8186,6 +8295,25 @@ async function main(): Promise<void> {
         'free_leads_with_new_email was 2, with 31 of the 32 from one lead; both flipped and ' +
         'parked_today was 2. free_leads_with_new_points counts every kind of point, so it is ' +
         'the wrong denominator for addresses (it read 12 that day). ' +
+        'AND READ verify BEFORE READING parked_today AS A LANE THAT PRODUCED OR DID NOT ' +
+        '(2026-12-24): every field above describes COLLECTION, and collecting an address ' +
+        'parks nobody — the verify pass does, and the only thing this block said about it ' +
+        'was last_verify_at, a timestamp. On the 2026-12-23 cycle the lane ran verify six ' +
+        'times, four of them finding nothing to check, and the two that ran checked 4 ' +
+        'addresses, had 1 thrown out by the ownership guard before a ZeroBounce credit was ' +
+        'spent, and flipped 4 leads into approved_hold. Those four flips ARE parked_today, ' +
+        'the headline figure of the day, published with no cause beside it, while ' +
+        'email_points_added read 6 on 5 people and nothing could say where the fifth went. ' +
+        'It was the ownership guard, and reading that took journalctl -u recovery-lane, ' +
+        'which rotates. skipped_no_pending separates a pass that never ran from one that ran ' +
+        'and rejected everybody, which otherwise publish the same zero. held_by_hold_gate is ' +
+        'valid_email minus flipped: addresses that verified fine and still did not park, ' +
+        'which is the v2 hold gate waiting on a re-score, and a standing one means the ' +
+        "lane's own re-score pass is not releasing them. credits_exhausted_runs is " +
+        'ZeroBounce running dry, which truncates the batch part-way and still exits 0, so it ' +
+        'reads as a quiet lane. Every sum is null, never 0, when no run in the window ' +
+        'reported a tally: the lane only began writing one on 2026-12-24, so earlier cycles ' +
+        'are honestly unmeasured and untallied_runs says how many. ' +
         'A lap is one full walk of collect_book_pool; past lap 1 most leads are re-walks, so a ' +
         'low yield at a high lap count is a picked-over book rather than a fault, so read it ' +
         'against lane_contact_points_prev_7d. ' +
