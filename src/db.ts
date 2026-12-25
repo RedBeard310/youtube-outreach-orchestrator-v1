@@ -730,6 +730,12 @@ export type ShelfRow = {
 export type ShelfTally = {
   ready_to_write: number;
   bundled: number;
+  /** Parked people with no research bundle, so nothing can be written to them yet. It is
+   *  `total - bundled`, published rather than left to the reader: every debrief that
+   *  needed it did that subtraction by hand, and the one that did not (2026-12-22) read
+   *  a flat `bundled` as a flat shelf on the morning after 118 arrivals joined this
+   *  remainder in one day. See the shelf note in scripts/autopilot/debrief-data.ts. */
+  unbundled: number;
   /** The stamp. Counts acceptance into a campaign, which is not the same as an email. */
   already_sent: number;
   /** The send ledger. People this pipeline really emailed. Null if unreadable. */
@@ -803,6 +809,7 @@ export function shelfTally(rows: ShelfRow[], cycleStartISO?: string | null): She
   return {
     ready_to_write: ready,
     bundled,
+    unbundled: rows.length - bundled,
     already_sent: sent,
     emailed: ledgerReadable ? emailed : null,
     marked_sent_never_emailed: ledgerReadable ? stranded.length : null,
