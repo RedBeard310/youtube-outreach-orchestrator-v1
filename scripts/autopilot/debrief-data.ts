@@ -8530,6 +8530,30 @@ async function main(): Promise<void> {
         'carrying every one of the day\'s 4 parks, and 18-rdap producing for the first time ' +
         'in 55 days. points_in_cycle/email_points_in_cycle/leads_in_cycle are null, not 0, ' +
         'on a snapshot written without a window: unknown and measured-as-nothing differ. ' +
+        'AND email_points_in_cycle COUNTED TWO OF THE THREE ADDRESS KINDS UNTIL 2026-12-26, ' +
+        'WHICH ZEROED THE LANE\'S BIGGEST PRODUCER: the field the ranking above is built on ' +
+        'tested kind IN (business_email, personal_email) and left out youtube_email, the ' +
+        'address a creator published on their own YouTube About page and the whole output of ' +
+        'the Apify endspec lane. Four other places in bloodhound-lane.ts name all three; this ' +
+        'one named two, so every address that lane ever recovered published as zero ' +
+        'addresses. The snapshots say it in their own words: 2026-11-01 read points_in_cycle ' +
+        '315 beside email_points_in_cycle 0, 2026-11-02 read 404 and 0, 2026-12-09 read 5 ' +
+        'and 0, and all of those points were addresses — so on the two days that lane ' +
+        'finished its book it sorted BELOW methods that recovered nobody. It is 2,381 ' +
+        'addresses on 2,381 people lifetime, and 1,723 of the 7,538 people in approved_hold ' +
+        'hold one, so this was not a rounding error in a corner. The kind list now lives once ' +
+        'as EMAIL_POINT_KINDS and all five readers share it. Snapshots before this date ' +
+        'under-report email_points_in_cycle for any apify: source and are right about the ' +
+        'rest. AND READ email_points AND last_email_point_date, NOT points AND quiet, WHEN ' +
+        'ASKING WHETHER A METHOD STILL WORKS (2026-12-26): quiet counts points of every kind ' +
+        'and only an address parks anybody, so a method writing phone numbers and Instagram ' +
+        'handles daily reads as fully alive. This cycle walked 600 people for 11 points and ' +
+        'ZERO addresses and all three credited methods published a last-point date of today. ' +
+        'The lifetime split is the reading: 26-instagram has 282 points and has never once ' +
+        'written an address, 16-jsonld 3,182 points and 83 addresses, 34-channel-page 15,693 ' +
+        'and 502. email_quiet is quiet asked about addresses alone, and it is deliberately ' +
+        'FALSE for a method that has never written one — that is a method for something ' +
+        'else, not a method that broke. ' +
         'AND READ top_method_fault_cause BEFORE CHASING top_method_cause (2026-10-15): the ' +
         'largest cause can be a deliberate content outcome. That day it was ' +
         '"34-channel-page: page rendered with no outbound links" at 60% of the pass, which ' +

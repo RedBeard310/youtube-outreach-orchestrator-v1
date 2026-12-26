@@ -476,6 +476,33 @@ function pidAlive(pid: number | undefined): boolean {
 export const IN_COLLECT_LANE_SQL = `lc.outreach_status = ANY(ARRAY['no_email_found', 'email_invalid'])
           AND leads.may_seek_contact(lc)`;
 
+/**
+ * The contact-point kinds that hold a sendable address, written once (2026-12-26).
+ *
+ * There are THREE of them, and `youtube_email` is the one that gets forgotten. It is
+ * the address a creator published on their own YouTube About page, which the Apify
+ * endspec lane scrapes, and it is the single largest source of sendable addresses the
+ * recovery lane has: 2,381 of them on 2,381 distinct people, and 1,723 of the 7,538
+ * people in `approved_hold` today hold one.
+ *
+ * WHY IT IS A CONSTANT. Five places in this module ask "does this point carry an
+ * address" and each spelled the kind list out by hand. Four named all three kinds. The
+ * fifth — the per-method cycle roll-up in methodProduction() below, the one field that
+ * says which method produced a day's addresses — named two, so every address the
+ * endspec lane ever recovered was published as zero addresses. The snapshots say so in
+ * their own words: 2026-11-01 read `points_in_cycle: 315, email_points_in_cycle: 0`,
+ * 2026-11-02 read 404 and 0, 2026-12-09 read 5 and 0. All of those points were
+ * addresses. methods_producing is RANKED by that field, so on the two days the endspec
+ * lane finished its book it sorted below methods that recovered nobody.
+ *
+ * A list that has to agree with itself in five places will eventually not, so there is
+ * one list. Add a kind here and every reader of it follows.
+ */
+export const EMAIL_POINT_KINDS = ['business_email', 'personal_email', 'youtube_email'] as const;
+
+/** EMAIL_POINT_KINDS rendered for a SQL `IN` test, including the brackets. */
+export const EMAIL_POINT_KINDS_SQL = `(${EMAIL_POINT_KINDS.map((k) => `'${k}'`).join(', ')})`;
+
 export const COLLECT_IDS_SQL = `WITH pool AS (
        SELECT lc.id,
               CASE WHEN rp.lead_id IS NOT NULL THEN -2 ELSE 0 END
@@ -491,7 +518,7 @@ export const COLLECT_IDS_SQL = `WITH pool AS (
           AND COALESCE(lc.do_not_contact, false) = false
           AND NOT EXISTS (SELECT 1 FROM leads.contact_points cp
                            WHERE cp.lead_id = lc.id
-                             AND cp.kind IN ('business_email', 'personal_email', 'youtube_email'))
+                             AND cp.kind IN ${EMAIL_POINT_KINDS_SQL})
      )
      SELECT id, tier, disc
        FROM pool
@@ -551,7 +578,7 @@ export async function collectBookDepth(): Promise<{ pool: number; stranded: numb
   const hasEmail = `EXISTS (
              SELECT 1 FROM leads.contact_points cp
               WHERE cp.lead_id = lc.id
-                AND cp.kind IN ('business_email', 'personal_email', 'youtube_email'))`;
+                AND cp.kind IN ${EMAIL_POINT_KINDS_SQL})`;
   const rows = await query<{ pool: string | number; stranded: string | number }>(
     `SELECT
        count(*) FILTER (WHERE ${inLane} AND NOT ${hasEmail}) AS pool,
@@ -679,7 +706,7 @@ export async function collectYieldBetween(
   other_lane_points_prev_7d: number;
   other_lane_email_points_prev_7d: number;
 }> {
-  const emailKinds = `('business_email', 'personal_email', 'youtube_email')`;
+  const emailKinds = EMAIL_POINT_KINDS_SQL;
   const inWindow = `cp.created_at >= $1::timestamptz AND cp.created_at < $2::timestamptz`;
   const inPrev7d = `cp.created_at >= $1::timestamptz - interval '7 days' AND cp.created_at < $1::timestamptz`;
   // A NULL source predates the source column and belongs to the free pass, which is
@@ -783,6 +810,13 @@ export type MethodProduction = {
   days_since_last_point: number | null;
   /** True when this method has produced before and has produced nothing lately. */
   quiet: boolean;
+  /** Of `points`, how many carry a sendable address (EMAIL_POINT_KINDS). */
+  email_points: number;
+  /** The day this method last wrote an address, or null if it never has. */
+  last_email_point_date: string | null;
+  days_since_last_email_point: number | null;
+  /** True when this method has written an address before and none lately. */
+  email_quiet: boolean;
   /** Contact points this method wrote inside the window, or null if none was passed. */
   points_in_cycle: number | null;
   /** Of those, how many were email addresses — the only kind that can park anyone. */
@@ -825,6 +859,19 @@ export type MethodProduction = {
  * carries what it produced inside it, so the snapshot names the day's real producers
  * instead of its all-time ones. Null, not 0, when no window is given: unknown and
  * measured-as-nothing are different answers.
+ *
+ * A LIVE METHOD CAN BE DEAD FOR THE ONLY PURPOSE THE LANE HAS (2026-12-26). Everything
+ * above counts contact points of every kind, and only an address can turn into somebody
+ * we can email. So a method writing phone numbers and Instagram handles every day reads
+ * as fully alive here: `days_since_last_point: 0`, `quiet: false`, nothing to see. This
+ * cycle walked 600 people and recovered ELEVEN points and ZERO addresses, and the three
+ * methods credited with those eleven all published a last-point date of today. Sizing
+ * that took hand SQL, and the answer is in the lifetime split: `26-instagram` has
+ * written 282 points and never once an address, `16-jsonld` 3,182 points and 83
+ * addresses, `34-channel-page` 15,693 and 502. `email_points`, `last_email_point_date`
+ * and `email_quiet` are the same cheap detector asked about the kind that parks people,
+ * off the same query and the same grouped scan, so a method that quietly stops
+ * producing addresses is visible the morning it does rather than in a month.
  */
 export async function methodProduction(
   quietAfterDays = 14,
@@ -833,7 +880,10 @@ export async function methodProduction(
   const rows = await query<Record<string, string | number | null>>(
     `SELECT cp.source AS source,
             count(*) AS points,
-            max(cp.created_at) AS last_point
+            max(cp.created_at) AS last_point,
+            count(*) FILTER (WHERE cp.kind IN ${EMAIL_POINT_KINDS_SQL}) AS email_points,
+            max(cp.created_at) FILTER (WHERE cp.kind IN ${EMAIL_POINT_KINDS_SQL})
+              AS last_email_point
        FROM leads.contact_points cp
       WHERE cp.source IS NOT NULL
       GROUP BY cp.source`,
@@ -845,7 +895,7 @@ export async function methodProduction(
     const cycleRows = await query<Record<string, string | number | null>>(
       `SELECT cp.source AS source,
               count(*) AS points,
-              count(*) FILTER (WHERE cp.kind IN ('business_email', 'personal_email')) AS emails,
+              count(*) FILTER (WHERE cp.kind IN ${EMAIL_POINT_KINDS_SQL}) AS emails,
               count(DISTINCT cp.lead_id) AS leads
          FROM leads.contact_points cp
         WHERE cp.source IS NOT NULL
@@ -862,23 +912,38 @@ export async function methodProduction(
     }
   }
   const now = Date.now();
+  // One reading of "how long since", used for points of every kind and for addresses
+  // alone, so the two can never be computed against different clocks.
+  const ageOf = (raw: unknown): { date: string | null; days: number | null } => {
+    const at = raw ? new Date(String(raw)) : null;
+    if (!at || Number.isNaN(at.getTime())) return { date: null, days: null };
+    return {
+      date: at.toISOString().slice(0, 10),
+      days: Math.floor((now - at.getTime()) / 86_400_000),
+    };
+  };
   const out: MethodProduction[] = rows.map((r) => {
-    const last = r.last_point ? new Date(String(r.last_point)) : null;
-    const days = last && !Number.isNaN(last.getTime())
-      ? Math.floor((now - last.getTime()) / 86_400_000)
-      : null;
+    const last = ageOf(r.last_point);
+    const lastEmail = ageOf(r.last_email_point);
     const points = Number(r.points ?? 0);
+    const emailPoints = Number(r.email_points ?? 0);
+    // A paid lane is quiet because its month is spent, which is budget, not breakage.
+    const paid = PAID_POINT_SOURCE_PREFIXES.some((p) => String(r.source).startsWith(p));
     const cur = cycle ? (inCycle.get(String(r.source)) ?? { points: 0, emails: 0, leads: 0 }) : null;
     return {
       source: String(r.source),
       points,
-      last_point_date: last && !Number.isNaN(last.getTime())
-        ? last.toISOString().slice(0, 10)
-        : null,
-      days_since_last_point: days,
-      // A paid lane is quiet because its month is spent, which is budget, not breakage.
-      quiet: points > 0 && days !== null && days >= quietAfterDays
-        && !PAID_POINT_SOURCE_PREFIXES.some((p) => String(r.source).startsWith(p)),
+      last_point_date: last.date,
+      days_since_last_point: last.days,
+      quiet: points > 0 && last.days !== null && last.days >= quietAfterDays && !paid,
+      email_points: emailPoints,
+      last_email_point_date: lastEmail.date,
+      days_since_last_email_point: lastEmail.days,
+      // A method that has NEVER written an address is not quiet, it is a method for
+      // something else — 26-instagram writes handles on purpose. Silence only counts
+      // against a method that used to produce addresses and stopped.
+      email_quiet: emailPoints > 0 && lastEmail.days !== null
+        && lastEmail.days >= quietAfterDays && !paid,
       points_in_cycle: cur ? cur.points : null,
       email_points_in_cycle: cur ? cur.emails : null,
       leads_in_cycle: cur ? cur.leads : null,
@@ -1028,7 +1093,7 @@ export const VERIFIABLE_IDS_SQL = `SELECT lc.id
        JOIN leads.contact_points cp ON cp.lead_id = lc.id
       WHERE lc.review_status = 'needs_contact'
         AND lc.outreach_status = ANY(ARRAY['no_email_found', 'email_invalid'])
-        AND cp.kind IN ('business_email', 'personal_email', 'youtube_email')
+        AND cp.kind IN ${EMAIL_POINT_KINDS_SQL}
         AND cp.value ~ '^[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+$'
         AND COALESCE(cp.verified, false) = false
         AND (
