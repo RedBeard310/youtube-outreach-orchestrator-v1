@@ -1259,7 +1259,10 @@ ok('an unreadable log is unknown, not a healthy chain',
     gate_reason: null, gate_self_clearing: null,
     // Added 2026-12-22 with the inflow reading. An unreadable log cannot say how much work
     // a block is holding either, so these are null for the same reason as everything above.
-    blocked_inflow_count: null, blocked_inflow_pool: null, blocked_inflow_at: null });
+    blocked_inflow_count: null, blocked_inflow_pool: null, blocked_inflow_at: null,
+    // Added 2026-12-27 with the standing-refusal span. A log nobody can read holds no
+    // history of a gate re-closing, so these are unknown for the same reason.
+    gate_standing_since: null, gate_standing_hours: null, gate_clearings: null });
 
 // A gate that will never clear itself must not read as one that will (2026-12-18).
 // The real 12-16 freeze: Decodo answered 403 "User is disabled, please contact support"

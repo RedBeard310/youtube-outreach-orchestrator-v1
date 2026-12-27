@@ -1623,7 +1623,21 @@ async function main(): Promise<void> {
         // A blocked latch already names itself, and the hours are the number that
         // sizes the outage — the 11-16 lesson, since a gate that says one line and
         // waits is never silent and never recent.
-        const held = latch.blocked_hours !== null ? `${latch.blocked_hours}h` : 'an unknown time';
+        // A GATE THAT RE-CLOSED IS AS OLD AS THE REFUSAL, NOT AS OLD AS THE BLOCK
+        // (2026-12-27). `blocked_hours` restarts whenever the gate opens, and on
+        // 2026-12-27 the transcripts gate opened for 107 minutes, let 130 leads through
+        // and shut again on the same wording — so this sentence would have said "holding
+        // for 5.6h" about a disabled account then ten days dead, every hour, for as long
+        // as the provider kept blinking. Quote the standing span whenever it is longer
+        // and say how many times the gate opened inside it; a gate that never cleared has
+        // the two spans equal and reads exactly as before.
+        const standing = latch.gate_standing_hours;
+        const held = latch.blocked_hours === null
+          ? 'an unknown time'
+          : standing !== null && standing > latch.blocked_hours
+            ? `${standing}h (this block ${latch.blocked_hours}h; the gate has opened and `
+              + `re-closed ${latch.gate_clearings}× on the same refusal)`
+            : `${latch.blocked_hours}h`;
         // WAITING IS NOT ALWAYS THE RIGHT THING TO DO (2026-12-18). This sentence told
         // every reader "It resumes by itself when that dependency comes back", which is
         // true of a daily quota reset and false of an account somebody switched off. On
@@ -1675,6 +1689,11 @@ async function main(): Promise<void> {
           // BEGAN, so it is the age of the outage and not the age of its newest line.
           chain_state: latch.state, chain_blocked: latch.blocked,
           chain_blocked_since: latch.blocked_since, chain_blocked_hours: latch.blocked_hours,
+          // The age of the REFUSAL across brief clearings (2026-12-27), so an hourly row
+          // cannot read as a fresh outage the morning after a gate blinked.
+          chain_gate_standing_since: latch.gate_standing_since,
+          chain_gate_standing_hours: latch.gate_standing_hours,
+          chain_gate_clearings: latch.gate_clearings,
           detail: `The enrichment backfill chain has completed no work in the last ${CHAIN_STALL_HOURS}h (${zeroBatches.length} batch(es) done=0, ${attempts} lead attempts, ${blocked ? `blocked at \`${latch.state}\` for ${held}` : 'not gated'}). With discovery paused this is the pipeline's only throughput. ${cause} Not escalating — the remedy is a spend or secrets call a fix-agent cannot make.`,
         }) + '\n');
         console.log(`[checkin ${day}] OBSERVATION backfill_chain_stalled — ${zeroBatches.length} zero batch(es), ${attempts} attempts, ${blocked ? `blocked at ${latch.state} for ${held}` : 'ungated'}`);
