@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lead Run Debrief 2026-12-27</title>
+<style>
+  :root {
+    --bg: #f4f6f8; --panel: #ffffff; --panel-2: #eef2f5; --ink: #16202a; --ink-soft: #4a5b69;
+    --line: #d8e0e6; --teal: #0d7d7d; --teal-soft: #0d7d7d22; --amber: #b8760a; --amber-soft: #b8760a1a;
+    --red: #b23b3b; --red-soft: #b23b3b18; --good: #1f8a5b; --shadow: 0 1px 2px #16202a0d, 0 8px 24px #16202a0a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e141a; --panel: #161f28; --panel-2: #1c2731; --ink: #e7edf2; --ink-soft: #9fb0bd;
+      --line: #263442; --teal: #3fc3c3; --teal-soft: #3fc3c31f; --amber: #e0a94a; --amber-soft: #e0a94a1c;
+      --red: #e07a7a; --red-soft: #e07a7a1c; --good: #55c48c; --shadow: 0 1px 2px #0006, 0 10px 30px #0004;
+    }
+  }
+  :root[data-theme="light"] {
+    --bg: #f4f6f8; --panel: #ffffff; --panel-2: #eef2f5; --ink: #16202a; --ink-soft: #4a5b69;
+    --line: #d8e0e6; --teal: #0d7d7d; --teal-soft: #0d7d7d22; --amber: #b8760a; --amber-soft: #b8760a1a;
+    --red: #b23b3b; --red-soft: #b23b3b18; --good: #1f8a5b; --shadow: 0 1px 2px #16202a0d, 0 8px 24px #16202a0a;
+  }
+  :root[data-theme="dark"] {
+    --bg: #0e141a; --panel: #161f28; --panel-2: #1c2731; --ink: #e7edf2; --ink-soft: #9fb0bd;
+    --line: #263442; --teal: #3fc3c3; --teal-soft: #3fc3c31f; --amber: #e0a94a; --amber-soft: #e0a94a1c;
+    --red: #e07a7a; --red-soft: #e07a7a1c; --good: #55c48c; --shadow: 0 1px 2px #0006, 0 10px 30px #0004;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 940px; margin: 0 auto; padding: 40px 22px 80px; }
+  .eyebrow { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); font-weight: 600; }
+  h1 { font-size: clamp(28px, 5vw, 40px); line-height: 1.12; margin: 10px 0 6px; text-wrap: balance; letter-spacing: -.02em; }
+  h2 { font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-soft); margin: 44px 0 16px; font-weight: 700; }
+  h3 { font-size: 18px; margin: 0 0 6px; letter-spacing: -.01em; }
+  p { margin: 0 0 14px; }
+  .lede { font-size: 18px; color: var(--ink-soft); max-width: 68ch; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--amber-soft); color: var(--amber); letter-spacing: .02em; }
+  .tag.red { background: var(--red-soft); color: var(--red); }
+  .tag.good { background: var(--teal-soft); color: var(--teal); }
+  .grid { display: grid; gap: 14px; }
+  .stats { grid-template-columns: repeat(4, 1fr); margin-top: 26px; }
+  @media (max-width: 720px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; box-shadow: var(--shadow); }
+  .stat .n { font-size: 30px; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .stat .l { font-size: 12.5px; color: var(--ink-soft); margin-top: 3px; }
+  .stat .s { font-size: 12px; margin-top: 8px; font-weight: 600; }
+  .up { color: var(--good); } .down { color: var(--red); } .warn { color: var(--amber); }
+  .accent-red { border-left: 3px solid var(--red); }
+  .accent-teal { border-left: 3px solid var(--teal); }
+  .accent-amber { border-left: 3px solid var(--amber); }
+
+  .strip { display: flex; align-items: flex-end; gap: 6px; height: 150px; padding: 14px 14px 10px; overflow-x: auto; }
+  .col { flex: 1 0 44px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; }
+  .bar { width: 100%; border-radius: 3px 3px 0 0; background: var(--teal); opacity: .9; }
+  .bar.zero { background: var(--line); height: 4px !important; }
+  .bar.bad { background: var(--amber); }
+  .bar.good { background: var(--good); }
+  .col .cap { font-size: 11px; color: var(--ink-soft); margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .col .vn { font-size: 12px; font-weight: 700; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-soft); padding: 0 14px 14px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+
+  .q { border-radius: 14px; padding: 20px 22px; margin-bottom: 14px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
+  .q .ask { font-size: 17px; font-weight: 700; color: var(--ink); margin-bottom: 10px; display: flex; gap: 10px; align-items: baseline; }
+  .q .ask .qn { color: var(--red); font-weight: 800; flex: 0 0 auto; }
+  .q p { color: var(--ink-soft); }
+  .q b { color: var(--ink); }
+  .pill { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--ink); background: var(--panel-2); padding: 1px 7px; border-radius: 6px; border: 1px solid var(--line); white-space: nowrap; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; background: var(--panel-2); padding: 1px 5px; border-radius: 5px; border: 1px solid var(--line); }
+  table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+  th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); }
+  td .num { font-variant-numeric: tabular-nums; font-weight: 650; }
+  tr.total td { background: var(--panel-2); font-weight: 700; }
+  .fix td:first-child { color: var(--good); font-weight: 650; }
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); margin-bottom: 14px; }
+  ol.recs { padding-left: 0; list-style: none; counter-reset: r; margin: 0; }
+  ol.recs li { counter-increment: r; position: relative; padding: 14px 16px 14px 52px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px; box-shadow: var(--shadow); }
+  ol.recs li::before { content: counter(r); position: absolute; left: 14px; top: 14px; width: 26px; height: 26px; border-radius: 8px; background: var(--teal-soft); color: var(--teal); font-weight: 800; font-size: 14px; display: grid; place-items: center; }
+  ol.recs b { color: var(--ink); }
+  .foot { margin-top: 46px; padding: 16px 18px; border-radius: 12px; background: var(--amber-soft); border: 1px solid var(--line); font-size: 14px; color: var(--ink-soft); }
+  .foot b { color: var(--ink); }
+  .muted { color: var(--ink-soft); font-size: 13.5px; }
+  pre { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 14px; overflow-x: auto; font-size: 13px; line-height: 1.5; margin: 0 0 14px; }
+</style>
+
+
+<div class="wrap">
+
+  <div class="eyebrow">Lead Run Debrief &middot; YouTube outreach</div>
+  <h1>2026-12-27: the transcript provider answered once for 107 minutes, and the chain poured the whole backlog through the gap</h1>
+
+  <p class="lede">
+    The enrichment step has been stopped since 2026-12-16 because the transcript account is
+    switched off. At 00:34Z this morning the backup provider answered normally for the first
+    time in ten days. One second later the chain had launched every person waiting behind the
+    gate, and by 02:22Z it had finished 116 of them. Then the gate closed again on the same
+    refusal. That is the first movement on the writing shelf in seven days, and it happened
+    without anybody touching anything.
+  </p>
+
+  <p>
+    <span class="tag good">116 people got a research bundle in a 107-minute window</span>
+    <span class="tag good">waiting to be enriched: 140 down to 26</span>
+    <span class="tag red">the transcript refusal is 249 hours old, not the 6 hours it published</span>
+    <span class="tag red">SmartLead key refused 165 hours, 8th morning</span>
+    <span class="tag">0 fatal errors, no halt flag, $7.52 spent</span>
+  </p>
+
+  <div class="grid stats">
+    <div class="card stat accent-teal">
+      <div class="n">116</div>
+      <div class="l">people enriched in one window</div>
+      <div class="s up">ready to write: 4,869 to 4,985, flat the seven mornings before</div>
+    </div>
+    <div class="card stat accent-teal">
+      <div class="n">26</div>
+      <div class="l">parked people still with no bundle</div>
+      <div class="s up">down from 140 yesterday</div>
+    </div>
+    <div class="card stat accent-red">
+      <div class="n">249h</div>
+      <div class="l">the transcript refusal has stood</div>
+      <div class="s down">published as 5.6h this morning, which is today&rsquo;s fix</div>
+    </div>
+    <div class="card stat accent-red">
+      <div class="n">165h</div>
+      <div class="l">SmartLead has refused the API key</div>
+      <div class="s down">8th morning, and this morning&rsquo;s send refused again</div>
+    </div>
+  </div>
+
+  <h2>The shape of the day</h2>
+
+  <div class="card">
+    <p>
+      <b>Nothing moved in the lead book for the third time this week.</b>
+      <code>approved_hold</code> sat at <span class="pill">7,538</span>, <code>needs_contact</code>
+      at <span class="pill">2,749</span>, the whole 158,223-row book reported
+      <code>total_change: 0</code> and an empty move list. <code>parked_today</code> was
+      <span class="pill">0</span>, which is the eighth no-address day of December.
+    </p>
+    <p>
+      <b>What moved was the shelf.</b> Those 7,538 parked people are only writable once they have
+      a research bundle, and 140 of them did not. This morning 116 got one. The bundled count went
+      <span class="pill">7,398</span> to <span class="pill">7,512</span>, ready-to-write went
+      <span class="pill">4,869</span> to <span class="pill">4,985</span>, and the remainder
+      waiting went <span class="pill">140</span> to <span class="pill">26</span>. Those four
+      numbers had not moved since 12-20.
+    </p>
+    <p>
+      <b>The recovery lane had a quiet cycle.</b> Three passes walked
+      <span class="pill">450</span> people and wrote <span class="pill">6</span> contact details
+      on 4 of them, none of which was an email address, against 153 details and 16 addresses
+      across the prior week. Of the 1,036 things the passes found, 1,030 were already on file.
+      With no address to check, the verify pass ran seven times and found nothing pending seven
+      times.
+    </p>
+    <p>
+      <b>No emails, by your own order.</b> The outbound timers have been off since 2026-11-30, so
+      this is day 27. The 08:20Z send still fires every morning out of habit: it took the same 8
+      parked leads and was refused at the key check before a word was written, for the eighth
+      morning running.
+    </p>
+  </div>
+
+  <h2>What the 107 minutes bought</h2>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>Time (UTC)</th><th>What the chain said</th><th>Meaning</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>12-26 22:34</td><td><code>still waiting after 240h</code></td><td>The tenth day of the gate, re-stated every 6 hours as designed.</td></tr>
+        <tr><td>12-27 00:34:52</td><td><code>transcripts back (200 supadata)</code></td><td>The backup provider answered normally. Decodo is still disabled.</td></tr>
+        <tr><td>12-27 00:34:53</td><td><code>launching batch: count=130 pool=135</code></td><td>One second later. Everybody waiting went in at once, 5 of the 135 being leads the chain can never enrich.</td></tr>
+        <tr><td>12-27 02:22:24</td><td><code>batch finished: exit=0 done=116 failed=14</code></td><td>116 bundles in 107 minutes, at $0.013 of OpenRouter per lead.</td></tr>
+        <tr class="total"><td>12-27 02:22:27</td><td><code>transcripts unavailable (DOWN decodo=403 supadata=429x2)</code></td><td>Shut again on the same wording, 108 minutes after it opened.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="muted">
+    Read top to bottom this is the probe working exactly as it was built to: it asks every 30
+    minutes, it spends nothing while it waits, and it takes the first opening it gets. Nobody was
+    awake for this.
+  </p>
+
+  <h2>The three questions</h2>
+
+  <div class="q">
+    <div class="ask"><span class="qn">1</span><span>Is the transcript outage over?</span></div>
+    <p>
+      <b>No. It is ten days old and it closed again before the batch had finished.</b> Decodo,
+      the main provider, still answers <code>403 user is disabled, please contact support</code>,
+      which is an account somebody switched off and not a service having a bad day. Supadata
+      behind it still answers 429 on every key, because its plan was cancelled in August. What
+      happened at 00:34Z was Supadata letting one request through, not a repair.
+    </p>
+    <p>
+      <b>This is worth one sentence more, because the snapshot said the opposite.</b> The field
+      that sizes this outage measures the current unbroken block, and the block restarted when the
+      gate opened. So this morning it published <b>5.6 hours</b> for a refusal that is really
+      <b>249.6 hours</b> old, the morning after publishing 225.6 for the same one. These debriefs
+      rank what you should fix by that number, so a provider outage of ten days would have sunk
+      down the page today and come back up tomorrow. That is fixed below.
+    </p>
+  </div>
+
+  <div class="q">
+    <div class="ask"><span class="qn">2</span><span>What is the cost of the gate now, in people rather than hours?</span></div>
+    <p>
+      <b>26 people, down from 140, and the number is honest for the first time in a fortnight.</b>
+      Yesterday&rsquo;s fix published the remainder as its own field instead of leaving every
+      reader to subtract two numbers, and today it earned itself: the drain of 114 shows up as one
+      figure rather than as a shelf that looks dead flat.
+    </p>
+    <p>
+      The real lesson is about rate, not backlog. On 12-21 the recovery lane parked 120 people in
+      a day, 118 of them with no bundle, and the gate held every one of them for six days. Today
+      proved the chain can clear that in under two hours when the provider answers. So the
+      provider&rsquo;s uptime is the shelf&rsquo;s throughput, directly: the backlog is small
+      right now only because new arrivals are a trickle while discovery is paused. The bill falls
+      due the moment supply returns.
+    </p>
+    <p class="muted">
+      14 of the 130 failed inside the batch and stay in the pool for the next attempt, which is
+      the ordinary rate. Two of the 116 finished leads are not visible in the bundled count, which
+      moved by 114. The snapshot does not say why, and it is not worth a morning.
+    </p>
+  </div>
+
+  <div class="q">
+    <div class="ask"><span class="qn">3</span><span>450 people walked, 6 details, no addresses. Is the recovery book finished?</span></div>
+    <p>
+      <b>Close to it, and the machinery is fine.</b> 1,030 of the 1,036 things the passes found
+      were already on file. This is lap 29 of the same 1,741 people. Two methods produced
+      everything found today, five details from the channel page and one from a sub-page, and
+      neither produced an address.
+    </p>
+    <p>
+      <b>One number did move, and it is not what it looks like.</b> Across the three passes the
+      share of people with no website resolved climbed 3.3%, then 61.3%, then 92%. That is not a
+      dead search plan: 253 web searches ran, 3 of them were refused for payment, and the pass
+      that read 92% names its own cause as the ownership guard. Of 198 website candidates the
+      search returned, the guard accepted 18 and rejected 180, because it will not tie a website
+      to a creator it cannot match by name. Each pass walks further into the part of the book
+      where no site is on file already, which is why the rate climbs within one cycle.
+    </p>
+    <p>
+      So this is the same finding as 12-24 and 12-26, in a steeper form, and the same conclusion:
+      buying more web search credit would change nothing, because the searches are running and
+      finding candidates. What is left is the bar the guard holds them to, and that bar exists
+      because an audit in August caught this lane filing strangers&rsquo; contact details. It is
+      your call, not an agent&rsquo;s.
+    </p>
+  </div>
+
+  <h2>What broke, and what is fixed</h2>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>What</th><th>Reading</th><th>State</th></tr>
+      </thead>
+      <tbody>
+        <tr class="fix">
+          <td><b>A ten-day outage republished as six hours old</b></td>
+          <td>The gate opened for 107 minutes and the clock that sizes it started over. The snapshot read 5.6 hours for a refusal 249.6 hours old, the morning after reading 225.6 for the same one.</td>
+          <td><b>Fixed.</b> The age of the refusal is now published beside the age of the block, with a count of how many times the gate has opened inside it. Two blocks only join up when the gate shut again within a day, so a gate that genuinely recovered keeps its own clock.</td>
+        </tr>
+        <tr class="fix">
+          <td><b>A weekend printed &ldquo;nothing is wrong&rdquo; about a send path you switched off</b></td>
+          <td>The field a reader opens first said <code>not_a_sending_day</code> on 12-20, 12-21 and today, each time beside a timer that has been disabled since 11-30. Its own documentation says that name means nothing is wrong.</td>
+          <td><b>Fixed.</b> A switch measured off now outranks the calendar, so two mornings in every seven stop saying the opposite of the thing that decides whether email resumes.</td>
+        </tr>
+        <tr>
+          <td><b>SmartLead refuses the API key</b></td>
+          <td><code>401 Invalid API Key</code> since 2026-12-20 10:46Z, 165 hours. This morning&rsquo;s send took 8 parked leads and spent nothing on them.</td>
+          <td><b>Needs you.</b> The key lives in the operator-managed env bank; no agent may touch it.</td>
+        </tr>
+        <tr>
+          <td><b>Transcript provider switched off</b></td>
+          <td>Decodo answers <code>403 user is disabled</code>, Supadata behind it answers 429 except for one request this morning. 249 hours standing.</td>
+          <td><b>Needs you.</b> One support ticket or one replacement provider. Today showed what it is worth: 116 people in under two hours.</td>
+        </tr>
+        <tr>
+          <td><b>85 mailboxes suspended with nothing watching them</b></td>
+          <td>The mailbox health gate cannot read SmartLead either (<code>http 401 on /email-accounts/</code>, 183 runs, last real reading 183 hours ago), so it cannot resume a mailbox it suspended itself.</td>
+          <td><b>Clears with the key.</b> Same one cause as the send wall.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>What is still running, checked unit by unit</h2>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>Lane</th><th>This cycle</th><th>Verdict</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Enrichment chain</td>
+          <td>1 batch, 130 launched, 116 done, 14 failed. Gate re-closed at 02:22Z. Unit active.</td>
+          <td><b>The day&rsquo;s only producer, and it produced in 107 minutes.</b></td>
+        </tr>
+        <tr>
+          <td>Recovery lane (collect)</td>
+          <td>3 passes, 450 people, 6 details on 4 of them, 0 addresses. Lap 29, book 1,741, stranded 3.</td>
+          <td>Running. Book nearly exhausted, 99.4% already on file.</td>
+        </tr>
+        <tr>
+          <td>Recovery lane (verify)</td>
+          <td>7 runs, 0 with work, nothing pending on all 7. No credit spent, no failures.</td>
+          <td>Idle because collect handed it nothing, not because it is stuck.</td>
+        </tr>
+        <tr>
+          <td>Apify address recovery</td>
+          <td>0 batches, 179th tick skipped on your 12-08 flag (December capped near the $19 plan credit).</td>
+          <td>Paused on purpose.</td>
+        </tr>
+        <tr>
+          <td>Discovery (all lanes)</td>
+          <td>0 new channels, every sweep idle.</td>
+          <td>Paused on purpose since 2026-09-08.</td>
+        </tr>
+        <tr>
+          <td>Sending</td>
+          <td>0 emails. Weekend, and the timers have been off since 2026-11-30. Nobody new reached on any of the eight days to 12-26.</td>
+          <td>Off by your order, day 27.</td>
+        </tr>
+        <tr>
+          <td>Reply lane</td>
+          <td>0 runs, unit disabled since 2026-11-30.</td>
+          <td>Off with the rest of the outbound timers.</td>
+        </tr>
+        <tr>
+          <td>YouTube keys</td>
+          <td>15 of 66 working, 50 over quota, 1 blocked.</td>
+          <td>Does not bite. The dead keys bought keyword search, which is paused.</td>
+        </tr>
+        <tr>
+          <td>Spend</td>
+          <td>$7.52 Anthropic, all of it this debrief, against a $75 soft ceiling. OpenRouter $1.52 across the account, which is this morning&rsquo;s batch, with $292.88 left.</td>
+          <td>Nothing to watch. The batch cost 1.3 cents a lead.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>What to do next</h2>
+
+  <ol class="recs">
+    <li>
+      <b>Fix the transcript account.</b> Up to first today, because this morning priced it. One
+      window of under two hours cleared 116 of the 140 people who were stuck, so the provider
+      being up is the same thing as the shelf moving. The account is disabled, which means a
+      support ticket or a replacement provider, and nothing an agent can do. Supadata behind it
+      is a cancelled plan answering 429, so the backup is not a backup.
+    </li>
+    <li>
+      <b>Replace the SmartLead API key.</b> Eighth morning, 165 hours. One dead key stops every
+      email, the inbox health check and the mailbox band gate at once, and holds 85 mailboxes
+      suspended with nothing able to release them. Also yours alone.
+    </li>
+    <li>
+      <b>Decide what feeds the recovery lane after lap 29.</b> 450 people walked, 99.4% of what
+      was found already on file, no addresses, eight no-address days this month. The lane is not
+      broken and it is close to finished. The two things that would refill it are lifting the
+      discovery pause or restarting the Apify lane in January, and both are yours.
+    </li>
+    <li>
+      <b>Decide whether sending comes back on.</b> Twenty-seven days off by your own order, so the
+      zero is an instruction and not a fault. 4,985 written-ready people are sitting there and
+      nobody new has been reached in eight days. A new key alone does not change that.
+    </li>
+    <li>
+      <b>Decide where the ownership guard&rsquo;s bar sits.</b> It rejected 180 of the 198 website
+      candidates the search found this cycle. Moving that bar risks filing a stranger&rsquo;s
+      details, which is what the August audit caught, so no agent should move it. Lowest of the
+      five and worth knowing it is there.
+    </li>
+  </ol>
+
+  <div class="foot">
+    <b>Grounding.</b> Every figure above comes from
+    <code>logs/autopilot-debrief-2026-12-27.json</code>, covering 2026-12-26 08:00Z to
+    2026-12-27 08:00Z, except three readings taken directly and named where they appear: the
+    minute-by-minute window, quoted from <code>logs/backfill-2026-07/chain.log</code>; the
+    seven mornings of flat shelf figures, read from the 12-20 to 12-26 snapshots in
+    <code>logs/</code>; and this morning&rsquo;s send line from
+    <code>logs/orchestrator-2026-12-27.jsonl</code>, which sits 20 minutes past the cycle
+    boundary. <b>Verified, not assumed:</b> both fixes were run against the real logs before they
+    were committed. The standing-refusal span reads 249.6 hours with 1 clearing against a 5.6-hour
+    block on today&rsquo;s chain log, and 225.6 against 225.6 with 0 clearings on yesterday&rsquo;s
+    window, so a gate that never opened reads exactly as before; the prior transcripts gate of
+    2026-11-27 is nineteen days back and is correctly counted as a separate fault. 202 tests in
+    the orchestrator repo pass, 6 of them new, 530 selftest assertions pass, and the typecheck is
+    clean. The hourly check-in now says &ldquo;blocked at gate_transcripts for 250.1h (this block
+    6.1h; the gate has opened and re-closed 1&times; on the same refusal)&rdquo;, which was run
+    live.
+  </div>
+
+</div>
