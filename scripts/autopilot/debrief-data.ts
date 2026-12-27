@@ -2216,10 +2216,28 @@ export function sendPlanHealth(
       : planned > 0 && elsewhere === 0;
 
   let binding: string | null = null;
+  // THE SWITCH OUTRANKS THE CALENDAR TOO (2026-12-27). The 12-02 fix below put
+  // `send_timer_disabled` above every name that describes a timer which SHOULD have
+  // fired — and left the one branch ABOVE it alone, so the weekend arm still answered
+  // first. `not_a_sending_day` is documented, in this file, as "nothing is wrong", and
+  // on a Saturday or Sunday that is what a reader was told about a send path a human
+  // switched off: 2026-12-20, 12-21 and 12-27 all published it beside
+  // timer_enabled:false and timer_armed:false, which is two of every seven mornings
+  // saying the opposite of the one fact that matters. The calendar answer is true and
+  // only true about today; the switch is true about Monday as well, so it is the
+  // binding constraint on either kind of day.
+  //
+  // Claimed only when positively measured, exactly as the 12-02 branch is: a null
+  // switch (masked, linked, an unreadable systemctl) is unknown and must never read as
+  // a deliberate pause, so it falls through to the calendar answer it always had.
+  // `sending_day` is still published beside this, so a weekend is never hidden.
+  if (!facts.plan_found && (unit.timer_enabled === false || unit.timer_armed === false)) {
+    binding = 'send_timer_disabled';
+  }
   // No plan on disk has two causes and they need different names. Ranked first because
   // when there is no plan there are no ceilings to press against, and a hand-driven
   // batch reaching SmartLead does not excuse a missing plan on a sending day.
-  if (!facts.plan_found && unit.sending_day === false) binding = 'not_a_sending_day';
+  else if (!facts.plan_found && unit.sending_day === false) binding = 'not_a_sending_day';
   // THE UNIT THAT CRASHED BEFORE IT WROTE A PLAN (2026-11-19). Three names below already
   // exist for a unit that failed — `unit_died_before_push`, `push_unit_failed`,
   // `push_killed` — and NOT ONE of them can be reached on the day the crash happened
@@ -2271,12 +2289,13 @@ export function sendPlanHealth(
   // publishes the crash beside this name. Claimed only when positively measured: null
   // (an unreadable or unfamiliar unit state) falls through to the old ladder, because an
   // unknown switch must never read as a deliberate pause.
+  // The switch is handled above and now covers this branch as well, so the only question
+  // left on a planless sending day with a live (or unreadable) timer is whether the unit
+  // itself crashed inside the cycle.
   else if (!facts.plan_found && unit.sending_day === true) {
-    binding = unit.timer_enabled === false || unit.timer_armed === false
-      ? 'send_timer_disabled'
-      : pushUnitResult !== null && pushUnitResult !== 'success'
-        ? 'unit_died_before_plan'
-        : 'plan_missing_on_sending_day';
+    binding = pushUnitResult !== null && pushUnitResult !== 'success'
+      ? 'unit_died_before_plan'
+      : 'plan_missing_on_sending_day';
   }
   else if (facts.email_paused === true) binding = 'email_paused';
   // A PLAN THAT PLANNED NOBODY (2026-10-29). Until now this fell through every branch
@@ -2466,6 +2485,18 @@ export function sendPlanHealth(
       '(masked, linked, an unreadable systemctl), and the old ladder answers then, because ' +
       'an unknown switch must never read as a deliberate pause. The same command stopped ' +
       'the reply lane, so reply_lane\'s zeros this cycle have the same one cause. ' +
+      'AND THE SWITCH NOW OUTRANKS THE CALENDAR TOO (2026-12-27): that fix was placed ' +
+      'above every name describing a timer that should have fired and BELOW the weekend ' +
+      'arm, which answers first — so on a Saturday or a Sunday this field still printed ' +
+      'not_a_sending_day, whose documented meaning two lines up is that nothing is wrong. ' +
+      '2026-12-20, 12-21 and 12-27 each published it beside timer_enabled:false and ' +
+      'timer_armed:false, which is two mornings in every seven telling a reader the ' +
+      'opposite of the one fact that decides whether email resumes. The calendar answer ' +
+      'is true only about today; the switch is true about Monday as well, so it binds on ' +
+      'either kind of day and send_timer_disabled is now claimed whenever the switch is ' +
+      'positively off and no plan was written. sending_day is published beside it either ' +
+      'way, so a weekend is never hidden, and a null switch still falls through to the ' +
+      'calendar answer. ' +
       'sending_day is read off the timer\'s ' +
       'own OnCalendar, so it follows a schedule change. unit_state / unit_last_result / ' +
       'unit_last_started describe siege-plan.service\'s MOST RECENT run whenever it ' +

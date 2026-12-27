@@ -816,6 +816,36 @@ ok('a disabled switch cannot rename a day that wrote a plan',
     { ...UNIT_1119, timer_enabled: false, timer_armed: false }).binding_constraint
     !== 'send_timer_disabled', true);
 
+// --- the switch outranks the calendar too (2026-12-27) ---
+// The 12-02 fix went in above every name for a timer that should have fired and BELOW
+// the weekend arm, which answers first. So 2026-12-20, 12-21 and 12-27 all published
+// not_a_sending_day — "nothing is wrong" — beside a timer Casey switched off on 11-30.
+const WEEKEND_OFF = { ...NO_UNIT, sending_day: false, timer_enabled: false, timer_armed: false };
+ok('a weekend with the switch off names the switch, not the calendar',
+  sendPlanHealth(siegePlanFacts(null), 0, 0, null, WEEKEND_OFF).binding_constraint,
+  'send_timer_disabled');
+// A weekend AND a unit left failed from Friday: the switch still outranks both.
+ok('the switch outranks the weekend and a stale crash together',
+  sendPlanHealth(siegePlanFacts(null), 0, 0, 'exit-code', WEEKEND_OFF).binding_constraint,
+  'send_timer_disabled');
+// sending_day is still published, so the weekend is never hidden by the new name.
+ok('a weekend still reads as a weekend beside the switch',
+  sendPlanHealth(siegePlanFacts(null), 0, 0, null, WEEKEND_OFF).sending_day, false);
+// An enabled timer on a weekend is the ordinary quiet Saturday it always was.
+ok('a live timer on a weekend is still not a sending day',
+  sendPlanHealth(siegePlanFacts(null), 0, 0, null,
+    { ...NO_UNIT, sending_day: false, timer_enabled: true, timer_armed: true })
+    .binding_constraint, 'not_a_sending_day');
+// Unknown switch, weekend: unknown must never read as a deliberate pause (the 10-29 rule).
+ok('an unreadable switch on a weekend keeps the calendar answer',
+  sendPlanHealth(siegePlanFacts(null), 0, 0, null,
+    { ...NO_UNIT, sending_day: false }).binding_constraint, 'not_a_sending_day');
+// A switch measured off with an unreadable calendar is still the switch.
+ok('the switch is claimable with no readable schedule at all',
+  sendPlanHealth(siegePlanFacts(null), 0, 0, null,
+    { ...NO_UNIT, timer_enabled: false, timer_armed: false }).binding_constraint,
+  'send_timer_disabled');
+
 // timerSwitch() reads the two systemd properties the calendar cannot answer for.
 ok('a disabled timer reads disabled and unarmed',
   timerSwitch('disabled', '{ OnCalendar=Mon..Fri *-*-* 06:15:00 America/New_York ; next_elapse=(null) }'),
