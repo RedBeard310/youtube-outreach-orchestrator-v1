@@ -337,13 +337,51 @@ self_reload_if_changed() {
 # closed, and a restart at 7h in waits until 12h for the next one. The entry line is left
 # byte-identical, because every downstream reader matches on its wording.
 #
+# AND THAT AGE HAS TO OUTLIVE A CLEARING TOO (2026-12-28). The stamp above is
+# removed the moment the probe answers, which is right for the block it measures and
+# wrong for the fault. A gate that opens for an hour and shuts again on the same
+# refusal starts the clock over, so on 2026-12-27 Supadata answered 200 once at
+# 00:34:52Z, the chain poured the whole waiting cohort through the gap (130 launched,
+# 116 done in 107 minutes, the probe working exactly as built), the gate re-closed on
+# the identical wording at 02:22:27Z — and this heartbeat has said "still waiting
+# after 6h", then 12h, 18h, 24h ever since, about a disabled Decodo account that has
+# refused since 2026-12-16T22:23:36Z. Twenty-four hours published for a 273-hour
+# outage, understating it by nine tenths.
+#
+# The 12-27 fix taught the snapshot and the hourly check-in to carry the standing
+# span (`chain_gate_standing_hours`, computed by walking this log). It did not reach
+# the log itself, and the log is what a person tails and what the repo's own rule
+# sends every agent to first: "read the lane's own state before believing any number
+# written down about it". So the understated number is now the only one left, in the
+# one place that outranks the others.
+#
+# A SECOND STAMP, which deliberately survives the clearing: three integers, the time
+# the refusal first closed this gate, the time the gate last opened, and how many
+# times it has opened inside that span. On re-entry:
+#
+#   - cleared-at of 0 is this same unbroken hold seen again after a restart, so the
+#     span and the count carry over untouched (the mtime rule below still discards a
+#     stamp from a hold that ended while the process was gone).
+#   - a clearing inside GATE_RECLOSE_HOURS is one outage letting a batch through:
+#     adopt its start and count one more opening.
+#   - a gate that stayed open longer than that is a NEW fault with its own clock.
+#
+# 24 hours, matching debrief-data.ts GATE_RECLOSE_HOURS exactly, so the log and the
+# snapshot can never disagree about which blocks are one fault. The clause is printed
+# only once a clearing has really happened, so an ordinary unbroken gate logs the
+# byte-identical line it always has. The ENTRY line is left alone either way: every
+# reader downstream matches on its wording.
+#
 #   $1  the probe to re-run, which must set $2 to its own newest answer
 #   $2  the name of that state variable
 #   $3  a printf format for the log line, taking that answer as its one %s
+GATE_RECLOSE_HOURS=24
 gate_hold() {
   local probe="$1" statevar="$2" fmt="$3"
   local stamp="$DIR/.gate-since-$statevar"
+  local standing="$DIR/.gate-standing-$statevar"
   local now since mtime beats
+  local stand_since=0 stand_cleared=0 stand_count=0 stand_mtime=0 stand_note=''
   now="$(date +%s)"
   since="$(cat "$stamp" 2>/dev/null || echo 0)"
   mtime="$(stat -c %Y "$stamp" 2>/dev/null || echo 0)"
@@ -355,24 +393,55 @@ gate_hold() {
     since="$now"
   fi
   printf '%s\n' "$since" > "$stamp" 2>/dev/null || true
+
+  if [ -r "$standing" ]; then
+    read -r stand_since stand_cleared stand_count < "$standing" || true
+  fi
+  stand_mtime="$(stat -c %Y "$standing" 2>/dev/null || echo 0)"
+  case "$stand_since"   in ''|*[!0-9]*) stand_since=0 ;; esac
+  case "$stand_cleared" in ''|*[!0-9]*) stand_cleared=0 ;; esac
+  case "$stand_count"   in ''|*[!0-9]*) stand_count=0 ;; esac
+  case "$stand_mtime"   in ''|*[!0-9]*) stand_mtime=0 ;; esac
+  if [ "$stand_since" -le 0 ] || [ "$stand_since" -gt "$now" ]; then
+    stand_since="$since"; stand_count=0                   # no stamp, or an unreadable one
+  elif [ "$stand_cleared" -le 0 ]; then
+    # Still-holding stamp. Same mtime rule as the block stamp above: a loop that was
+    # turning refreshed it within three probes, anything older ended unwitnessed.
+    if [ "$(( now - stand_mtime ))" -ge 5400 ]; then stand_since="$since"; stand_count=0; fi
+  elif [ "$(( now - stand_cleared ))" -lt "$(( GATE_RECLOSE_HOURS * 3600 ))" ]; then
+    stand_count=$(( stand_count + 1 ))                    # the same refusal, re-closing
+  else
+    stand_since="$since"; stand_count=0                   # a new fault, with its own clock
+  fi
+  printf '%s 0 %s\n' "$stand_since" "$stand_count" > "$standing" 2>/dev/null || true
+
   beats=$(( (now - since) / 21600 ))
   log "$(printf -- "$fmt" "${!statevar}")"
   while ! "$probe"; do
     [ -f "$HALT" ] && { log "halt flag present — stopping"; exit 0; }
     sleep 1800
     now="$(date +%s)"
-    # Rewriting the same number refreshes the mtime, which is the proof a restart
+    # Rewriting the same numbers refreshes the mtime, which is the proof a restart
     # looks for that this loop was still turning when the process went away.
     printf '%s\n' "$since" > "$stamp" 2>/dev/null || true
+    printf '%s 0 %s\n' "$stand_since" "$stand_count" > "$standing" 2>/dev/null || true
     # Before the heartbeat: a reload here is the whole point, and re-exec'ing restarts
     # the main loop, which re-probes and re-enters this same gate within seconds. The
     # readers treat a restart as transparent, and so now does the age above.
     self_reload_if_changed
     if [ "$(( (now - since) / 21600 ))" -gt "$beats" ]; then
       beats=$(( (now - since) / 21600 ))
-      log "still waiting after $(( (now - since) / 3600 ))h — $(printf -- "$fmt" "${!statevar}")"
+      stand_note=''
+      if [ "$stand_count" -gt 0 ]; then
+        stand_note="$(printf ' (%sh standing, the gate has opened and re-closed %s× on the same refusal)' \
+          "$(( (now - stand_since) / 3600 ))" "$stand_count")"
+      fi
+      log "still waiting after $(( (now - since) / 3600 ))h${stand_note} — $(printf -- "$fmt" "${!statevar}")"
     fi
   done
+  # The gate really opened: stamp WHEN, and keep the span. A re-close inside
+  # GATE_RECLOSE_HOURS reads this and chains to it; a later one starts fresh.
+  printf '%s %s %s\n' "$stand_since" "$now" "$stand_count" > "$standing" 2>/dev/null || true
   rm -f "$stamp" 2>/dev/null || true
 }
 
