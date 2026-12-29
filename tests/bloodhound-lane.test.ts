@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   isDue,
+  laneMembershipSql,
   laneOptsFromEnv,
   runRecoveryDuringOpenRouterHalt,
   staleCollectAfterMs,
@@ -1537,4 +1538,41 @@ test('collectCycleSiteResolution: a window wider than the log says what it could
   // nothing.
   assert.equal(collectCycleSiteResolution('', 3), null);
   assert.equal(collectCycleSiteResolution(log, 0), null);
+});
+
+// THE LANE'S OWN SUCCESS USED TO LEAVE ITS OWN COUNT (2026-12-29). Book membership was
+// read as review_status NOW, so a lead this lane recovered inside the window had already
+// flipped to approved_hold by measurement time and every point of its fell into
+// `other_lane_*`. That is not a conservative understatement — the points that STAY in the
+// book are exactly the ones that recovered nobody, so `lane_email_points`, the field the
+// house rule sends readers to, could only ever report the passes that failed. On
+// 2026-12-29 it published 0 addresses on a day the lane collected one, verified it and
+// parked the person. Three properties hold the fix up; a regression in any of them
+// silently misfiles recoveries again.
+test('laneMembershipSql: the book test is null-safe, so lane + other_lane covers every row', () => {
+  const sql = laneMembershipSql('$1::timestamptz', '$2::timestamptz');
+  assert.match(sql, /lc\.review_status IS NOT DISTINCT FROM 'needs_contact'/);
+  // A plain `=` leaves NOT(...) as NULL for an unjoined lead row, which drops it from
+  // BOTH buckets and breaks the invariant verified live against the real table.
+  assert.doesNotMatch(sql, /lc\.review_status\s*=\s*'needs_contact'/);
+});
+
+test('laneMembershipSql: a lead that left the book counts on verified evidence, not on status', () => {
+  const sql = laneMembershipSql('$1::timestamptz', '$2::timestamptz');
+  assert.match(sql, /EXISTS \(\s*SELECT 1 FROM leads\.contact_points v/);
+  assert.match(sql, /v\.lead_id = cp\.lead_id AND v\.verified/);
+  // Bounded by the window on both sides: an old recovery must not re-credit a new cycle.
+  assert.match(sql, /v\.verified_at >= \$1::timestamptz AND v\.verified_at < \$2::timestamptz/);
+  // lead_candidates.updated_at has no trigger behind it, so the flip cannot be dated
+  // from the lead row and this must never start trying to.
+  assert.doesNotMatch(sql, /lc\.updated_at/);
+});
+
+test('laneMembershipSql: each window tests the flip against its own bounds', () => {
+  const prev = laneMembershipSql("$1::timestamptz - interval '7 days'", '$1::timestamptz');
+  assert.match(prev, /v\.verified_at >= \$1::timestamptz - interval '7 days'/);
+  assert.match(prev, /v\.verified_at < \$1::timestamptz/);
+  // The prior week's rows must not be measured against this cycle's flips, or a recovery
+  // gets credited to whichever window is newer.
+  assert.doesNotMatch(prev, /\$2::timestamptz/);
 });

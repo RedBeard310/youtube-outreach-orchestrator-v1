@@ -661,17 +661,54 @@ export async function collectBookDepth(): Promise<{ pool: number; stranded: numb
  *  on a lead in the book and `other_lane_*` is free points on everybody else — which
  *  needs no maintenance when a new free method or a third caller appears.
  *
- *  ONE EDGE, STATED BECAUSE IT CUTS THE RIGHT WAY: review_status is read NOW, so a
- *  lead this lane recovers inside the window has already flipped to `approved_hold`
- *  by measurement time and its points fall into `other_lane_*`. That understates
- *  `lane_*` by at most the cycle's own recoveries, which `parked_today` publishes
- *  beside it. Understating a success is the safe direction; crediting another lane's
- *  work to this one is what cost the 11-10 reading. */
+ *  THAT EDGE WAS NOT SAFE, IT WAS THE ONLY THING THE FIELD COULD EVER REPORT
+ *  (2026-12-29). The note here used to say review_status is read NOW, so a lead this
+ *  lane recovers inside the window has already flipped to `approved_hold` by
+ *  measurement time and its points fall into `other_lane_*` — understating a success,
+ *  which is the safe direction. It is not, on a lane whose whole job is producing
+ *  recoveries: the points that STAY in the book are exactly the ones that recovered
+ *  nobody, so `lane_email_points` reports zero on precisely the days the lane worked,
+ *  and the debriefs have been building a "no-address day" streak out of it.
+ *
+ *  2026-12-29 is that day. The lane collected six points on Tim Yew at 00:02:58.992Z,
+ *  one of them a business email, its own verify pass marked that point verified at
+ *  03:01:25.122Z, the lead flipped to `approved_hold`, and `parked_today` was 1 — the
+ *  whole recovery, start to finish, by this lane alone. The snapshot published
+ *  `lane_email_points_added: 0` beside `other_lane_email_points_added: 1`, crediting
+ *  the day's only recovered address to "some other caller". Over the 14 days to that
+ *  morning, EVERY lead outside the book carrying a free point had a point of its own
+ *  verified in the same window: the other-lane bucket was not another caller's work at
+ *  all, it was this lane's successes, all of them.
+ *
+ *  So the book membership test now also accepts the evidence of the lane leaving the
+ *  book: a contact point of that lead's marked verified inside the same window. That is
+ *  this lane's verify pass and nothing else writes it (`cp.verified` / `verified_at`),
+ *  so it is evidence and not a status guess, and the 11-10 population it was built to
+ *  exclude — `approved_hold` leads contact-lookup was handed, nothing of theirs
+ *  verified — still falls into `other_lane_*` exactly as before. `lead_candidates` has
+ *  an `updated_at` column and no trigger behind it (Tim Yew's read 2026-12-28T06:45Z
+ *  through all of this), so the flip cannot be dated from the lead row; the point can.
+ *  The membership test is null-safe on both sides, so lane + other_lane === free still
+ *  holds for every row. */
 const PAID_POINT_SOURCE_PREFIXES = ['apify'];
 
 /** The leads this lane walks. Must match collectBookDepth()'s book, or `lane_*`
  *  measures a different population from the one the pool depth describes. */
 const LANE_BOOK_REVIEW_STATUS = 'needs_contact';
+
+/** Is this point's lead one of THIS lane's, for a window running `lo` to `hi`? In the
+ *  book, or out of it on the lane's own evidence: a contact point of that lead's marked
+ *  verified inside the same window, which only this lane's verify pass writes. Exported
+ *  for the test, because a silent regression here misfiles every recovery the lane makes
+ *  (2026-12-29 — see the block comment above). Null-safe on the status side on purpose:
+ *  `NOT (...)` has to be false rather than NULL for a lead row that did not join, or
+ *  lane + other_lane stops covering every free point. */
+export function laneMembershipSql(lo: string, hi: string): string {
+  return `lc.review_status IS NOT DISTINCT FROM '${LANE_BOOK_REVIEW_STATUS}' OR EXISTS (
+         SELECT 1 FROM leads.contact_points v
+         WHERE v.lead_id = cp.lead_id AND v.verified
+           AND v.verified_at >= ${lo} AND v.verified_at < ${hi})`;
+}
 
 export async function collectYieldBetween(
   sinceISO: string,
@@ -715,10 +752,18 @@ export async function collectYieldBetween(
     .map((p) => `cp.source LIKE '${p}%'`)
     .join(' OR ');
   const isFree = `NOT (${isPaid}) OR cp.source IS NULL`;
-  // Free AND on a lead in this lane's book. A point on anybody else is some other
-  // caller of the same CLI — see the block comment above.
-  const inLane = `(${isFree}) AND lc.review_status = '${LANE_BOOK_REVIEW_STATUS}'`;
-  const outOfLane = `(${isFree}) AND (lc.review_status IS DISTINCT FROM '${LANE_BOOK_REVIEW_STATUS}')`;
+  // In the book, or out of it on this lane's own evidence: a point of that lead's that
+  // this lane's verify pass marked verified inside the same window. Without the second
+  // half, every lead the lane actually recovers leaves the book before it is counted and
+  // `lane_*` can only ever report the passes that failed — see the block comment above.
+  // Null-safe on both sides so lane + other_lane === free for every row.
+  const laneWindow = laneMembershipSql('$1::timestamptz', '$2::timestamptz');
+  const lanePrev7d = laneMembershipSql(`$1::timestamptz - interval '7 days'`, '$1::timestamptz');
+  // Free AND of this lane. A point on anybody else is some other caller of the same CLI.
+  const inLane = `(${isFree}) AND (${laneWindow})`;
+  const inLanePrev = `(${isFree}) AND (${lanePrev7d})`;
+  const outOfLane = `(${isFree}) AND NOT (${laneWindow})`;
+  const outOfLanePrev = `(${isFree}) AND NOT (${lanePrev7d})`;
   const rows = await query<Record<string, string | number>>(
     `SELECT
        count(*) FILTER (WHERE ${inWindow}) AS points,
@@ -751,8 +796,10 @@ export async function collectYieldBetween(
        count(DISTINCT cp.lead_id) FILTER (WHERE ${inWindow} AND (${inLane})) AS lane_leads_with_points,
        count(DISTINCT cp.lead_id) FILTER (WHERE ${inWindow} AND (${inLane}) AND cp.kind IN ${emailKinds})
          AS lane_leads_with_email_points,
-       count(*) FILTER (WHERE ${inPrev7d} AND (${inLane})) AS lane_points_prev_7d,
-       count(*) FILTER (WHERE ${inPrev7d} AND (${inLane}) AND cp.kind IN ${emailKinds})
+       -- The prior week's rows test the flip against the PRIOR week, so a recovery is
+       -- credited to the window it happened in and not to whichever one is newer.
+       count(*) FILTER (WHERE ${inPrev7d} AND (${inLanePrev})) AS lane_points_prev_7d,
+       count(*) FILTER (WHERE ${inPrev7d} AND (${inLanePrev}) AND cp.kind IN ${emailKinds})
          AS lane_email_points_prev_7d,
        count(*) FILTER (WHERE ${inWindow} AND (${outOfLane})) AS other_lane_points,
        count(*) FILTER (WHERE ${inWindow} AND (${outOfLane}) AND cp.kind IN ${emailKinds})
@@ -760,8 +807,8 @@ export async function collectYieldBetween(
        count(DISTINCT cp.lead_id) FILTER (WHERE ${inWindow} AND (${outOfLane})) AS other_lane_leads_with_points,
        count(DISTINCT cp.lead_id) FILTER (WHERE ${inWindow} AND (${outOfLane}) AND cp.kind IN ${emailKinds})
          AS other_lane_leads_with_email_points,
-       count(*) FILTER (WHERE ${inPrev7d} AND (${outOfLane})) AS other_lane_points_prev_7d,
-       count(*) FILTER (WHERE ${inPrev7d} AND (${outOfLane}) AND cp.kind IN ${emailKinds})
+       count(*) FILTER (WHERE ${inPrev7d} AND (${outOfLanePrev})) AS other_lane_points_prev_7d,
+       count(*) FILTER (WHERE ${inPrev7d} AND (${outOfLanePrev}) AND cp.kind IN ${emailKinds})
          AS other_lane_email_points_prev_7d
        FROM leads.contact_points cp
        LEFT JOIN leads.lead_candidates lc ON lc.id = cp.lead_id`,

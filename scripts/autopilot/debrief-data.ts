@@ -8490,7 +8490,9 @@ async function main(): Promise<void> {
       // points carry the same method names and the free split cannot see them. On
       // 2026-11-10 that was 160 of 173 points and 18 of 20 addresses, on people
       // already sitting in approved_hold. lane_* is free points on a lead in THIS
-      // lane's book; read it, not free_*. See collectYieldBetween().
+      // lane's book, or out of it on this lane's own verified evidence (2026-12-29 —
+      // without that second half every recovery left this count on its way out); read
+      // it, not free_*. See collectYieldBetween().
       lane_contact_points_added: laneYieldNow?.lane_points ?? null,
       lane_email_points_added: laneYieldNow?.lane_email_points ?? null,
       lane_leads_with_new_points: laneYieldNow?.lane_leads_with_points ?? null,
@@ -8562,11 +8564,28 @@ async function main(): Promise<void> {
         '14 points in site_resolution.cycle.points in the same snapshot. The ' +
         'discriminator is the lead and not the source: this lane walks needs_contact ' +
         'and nobody else (collectBookDepth\'s book), so lane_* is free points on a lead ' +
-        'in the book and other_lane_* is free points on everybody else. ONE EDGE, AND IT ' +
-        'CUTS THE SAFE WAY: review_status is read now, so a lead recovered inside the ' +
-        'cycle has already flipped to approved_hold and its points land in other_lane_*, ' +
-        'understating lane_* by at most that cycle\'s own parks — read parked_today ' +
-        'beside it. ' +
+        'in the book and other_lane_* is free points on everybody else. ' +
+        'THAT SPLIT USED TO LOSE THIS LANE EVERY RECOVERY IT MADE, AND THE EDGE DID NOT ' +
+        'CUT THE SAFE WAY (2026-12-29): book membership was read as review_status NOW, so ' +
+        'a lead recovered inside the cycle had already flipped to approved_hold by ' +
+        'measurement time and every point of its fell into other_lane_*. The old note here ' +
+        'called that a conservative understatement. It is not: the points that STAY in the ' +
+        'book are exactly the ones that recovered nobody, so lane_email_points_added — the ' +
+        'field this block sends readers to — could only ever report the passes that ' +
+        'failed, and these debriefs were counting December\'s "no-address days" off it. On ' +
+        '2026-12-29 the lane collected 6 points on one creator at 00:02:58Z, one of them a ' +
+        'business email, its own verify pass marked that point verified at 03:01:25Z, the ' +
+        'lead parked, and this block published lane_email_points_added:0 beside ' +
+        'other_lane_email_points_added:1 — the day\'s only recovered address credited to ' +
+        '"some other caller". Across the 14 days to that morning EVERY lead outside the ' +
+        'book carrying a free point had a point of its own verified in the same window, so ' +
+        'the other-lane bucket was this lane\'s successes and nothing else. Membership now ' +
+        'also accepts the lane\'s own evidence of leaving the book: a contact point of that ' +
+        'lead\'s marked verified inside the same window, which only this lane\'s verify ' +
+        'pass writes. The 11-10 population is still excluded — re-measured on the real ' +
+        'table, that cycle still splits 14 points to this lane and 159 to contact-lookup. ' +
+        'The prior-week fields test the flip against the prior week, so a recovery is ' +
+        'credited to the window it happened in. ' +
         'COUNT PEOPLE, NOT ADDRESSES: lane_leads_with_new_email is the number that ' +
         'predicts parking, because one creator with a mailto on every page writes dozens of ' +
         'email points alone. On 2026-10-02 free_email_points_added was 32 and ' +
