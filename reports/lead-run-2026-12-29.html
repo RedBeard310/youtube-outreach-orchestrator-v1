@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lead Run Debrief 2026-12-29</title>
+<style>
+  :root {
+    --bg: #f4f6f8; --panel: #ffffff; --panel-2: #eef2f5; --ink: #16202a; --ink-soft: #4a5b69;
+    --line: #d8e0e6; --teal: #0d7d7d; --teal-soft: #0d7d7d22; --amber: #b8760a; --amber-soft: #b8760a1a;
+    --red: #b23b3b; --red-soft: #b23b3b18; --good: #1f8a5b; --shadow: 0 1px 2px #16202a0d, 0 8px 24px #16202a0a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e141a; --panel: #161f28; --panel-2: #1c2731; --ink: #e7edf2; --ink-soft: #9fb0bd;
+      --line: #263442; --teal: #3fc3c3; --teal-soft: #3fc3c31f; --amber: #e0a94a; --amber-soft: #e0a94a1c;
+      --red: #e07a7a; --red-soft: #e07a7a1c; --good: #55c48c; --shadow: 0 1px 2px #0006, 0 10px 30px #0004;
+    }
+  }
+  :root[data-theme="light"] {
+    --bg: #f4f6f8; --panel: #ffffff; --panel-2: #eef2f5; --ink: #16202a; --ink-soft: #4a5b69;
+    --line: #d8e0e6; --teal: #0d7d7d; --teal-soft: #0d7d7d22; --amber: #b8760a; --amber-soft: #b8760a1a;
+    --red: #b23b3b; --red-soft: #b23b3b18; --good: #1f8a5b; --shadow: 0 1px 2px #16202a0d, 0 8px 24px #16202a0a;
+  }
+  :root[data-theme="dark"] {
+    --bg: #0e141a; --panel: #161f28; --panel-2: #1c2731; --ink: #e7edf2; --ink-soft: #9fb0bd;
+    --line: #263442; --teal: #3fc3c3; --teal-soft: #3fc3c31f; --amber: #e0a94a; --amber-soft: #e0a94a1c;
+    --red: #e07a7a; --red-soft: #e07a7a1c; --good: #55c48c; --shadow: 0 1px 2px #0006, 0 10px 30px #0004;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 940px; margin: 0 auto; padding: 40px 22px 80px; }
+  .eyebrow { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); font-weight: 600; }
+  h1 { font-size: clamp(28px, 5vw, 40px); line-height: 1.12; margin: 10px 0 6px; text-wrap: balance; letter-spacing: -.02em; }
+  h2 { font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-soft); margin: 44px 0 16px; font-weight: 700; }
+  h3 { font-size: 18px; margin: 0 0 6px; letter-spacing: -.01em; }
+  p { margin: 0 0 14px; }
+  .lede { font-size: 18px; color: var(--ink-soft); max-width: 68ch; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--amber-soft); color: var(--amber); letter-spacing: .02em; }
+  .tag.red { background: var(--red-soft); color: var(--red); }
+  .tag.good { background: var(--teal-soft); color: var(--teal); }
+  .grid { display: grid; gap: 14px; }
+  .stats { grid-template-columns: repeat(4, 1fr); margin-top: 26px; }
+  @media (max-width: 720px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; box-shadow: var(--shadow); }
+  .stat .n { font-size: 30px; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .stat .l { font-size: 12.5px; color: var(--ink-soft); margin-top: 3px; }
+  .stat .s { font-size: 12px; margin-top: 8px; font-weight: 600; }
+  .up { color: var(--good); } .down { color: var(--red); } .warn { color: var(--amber); }
+  .accent-red { border-left: 3px solid var(--red); }
+  .accent-teal { border-left: 3px solid var(--teal); }
+  .accent-amber { border-left: 3px solid var(--amber); }
+
+  .strip { display: flex; align-items: flex-end; gap: 6px; height: 150px; padding: 14px 14px 10px; overflow-x: auto; }
+  .col { flex: 1 0 44px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; }
+  .bar { width: 100%; border-radius: 3px 3px 0 0; background: var(--teal); opacity: .9; }
+  .bar.zero { background: var(--line); height: 4px !important; }
+  .bar.bad { background: var(--amber); }
+  .bar.good { background: var(--good); }
+  .col .cap { font-size: 11px; color: var(--ink-soft); margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .col .vn { font-size: 12px; font-weight: 700; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-soft); padding: 0 14px 14px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+
+  .q { border-radius: 14px; padding: 20px 22px; margin-bottom: 14px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
+  .q .ask { font-size: 17px; font-weight: 700; color: var(--ink); margin-bottom: 10px; display: flex; gap: 10px; align-items: baseline; }
+  .q .ask .qn { color: var(--red); font-weight: 800; flex: 0 0 auto; }
+  .q p { color: var(--ink-soft); }
+  .q b { color: var(--ink); }
+  .pill { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--ink); background: var(--panel-2); padding: 1px 7px; border-radius: 6px; border: 1px solid var(--line); white-space: nowrap; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; background: var(--panel-2); padding: 1px 5px; border-radius: 5px; border: 1px solid var(--line); }
+  table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+  th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); }
+  td .num { font-variant-numeric: tabular-nums; font-weight: 650; }
+  tr.total td { background: var(--panel-2); font-weight: 700; }
+  .fix td:first-child { color: var(--good); font-weight: 650; }
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); margin-bottom: 14px; }
+  ol.recs { padding-left: 0; list-style: none; counter-reset: r; margin: 0; }
+  ol.recs li { counter-increment: r; position: relative; padding: 14px 16px 14px 52px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px; box-shadow: var(--shadow); }
+  ol.recs li::before { content: counter(r); position: absolute; left: 14px; top: 14px; width: 26px; height: 26px; border-radius: 8px; background: var(--teal-soft); color: var(--teal); font-weight: 800; font-size: 14px; display: grid; place-items: center; }
+  ol.recs b { color: var(--ink); }
+  .foot { margin-top: 46px; padding: 16px 18px; border-radius: 12px; background: var(--amber-soft); border: 1px solid var(--line); font-size: 14px; color: var(--ink-soft); }
+  .foot b { color: var(--ink); }
+  .muted { color: var(--ink-soft); font-size: 13.5px; }
+  pre { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 14px; overflow-x: auto; font-size: 13px; line-height: 1.5; margin: 0 0 14px; }
+</style>
+
+
+
+<div class="wrap">
+
+  <div class="eyebrow">Lead Run Debrief &middot; YouTube outreach</div>
+  <h1>2026-12-29: the recovery lane found an address, confirmed it and parked the person, and the report credited the work to somebody else</h1>
+
+  <p class="lede">
+    One person joined the writing pool in 24 hours, and this time the lane built to find them
+    is what found them: it read an email address off a creator&rsquo;s channel at 00:02Z,
+    checked the address was real at 03:01Z, and the person moved into the pool. The field that
+    is supposed to report exactly that published a zero. The reason is worth knowing, because
+    it means the lane has never once been able to report a success.
+  </p>
+
+  <p>
+    <span class="tag good">1 address found, confirmed and parked, start to finish</span>
+    <span class="tag red">and reported as another caller&rsquo;s work</span>
+    <span class="tag red">SmartLead key refused 213 hours, 10th morning</span>
+    <span class="tag red">$11.01 of OpenRouter spent on a day nothing was enriched</span>
+    <span class="tag good">two fixes shipped</span>
+    <span class="tag">0 fatal errors, no halt flag</span>
+  </p>
+
+  <div class="grid stats">
+    <div class="card stat accent-teal">
+      <div class="n">1</div>
+      <div class="l">people parked in 24 hours</div>
+      <div class="s up">and it was the lane&rsquo;s own, for the first time in a while</div>
+    </div>
+    <div class="card stat accent-red">
+      <div class="n">0</div>
+      <div class="l">addresses the report credited to the lane</div>
+      <div class="s down">the one it found was filed to &ldquo;some other caller&rdquo;</div>
+    </div>
+    <div class="card stat accent-red">
+      <div class="n">213h</div>
+      <div class="l">SmartLead has refused the API key</div>
+      <div class="s down">10th morning, 85 mailboxes stranded, 3 instruments blind</div>
+    </div>
+    <div class="card stat accent-amber">
+      <div class="n">$11.01</div>
+      <div class="l">OpenRouter spent in 24 hours</div>
+      <div class="s warn">4.8&times; the eight days before it, on 0 enriched leads</div>
+    </div>
+  </div>
+
+  <h2>The shape of the day</h2>
+
+  <div class="card">
+    <p>
+      <b>One person moved, and the lane did the whole job.</b> The pool of people ready to be
+      written to went <span class="pill">7,539</span> to <span class="pill">7,540</span> and the
+      pool waiting on a contact detail went <span class="pill">2,757</span> to
+      <span class="pill">2,756</span>. That is the same person, and the move list is complete:
+      nothing else in a 158,223-lead book changed status, and there was no bulk re-stamp this
+      cycle, so yesterday&rsquo;s floor sweep is not in the picture. The lane&rsquo;s collect
+      pass read six contact details off one creator at 00:02:58Z, one of which was a business
+      email address; its verify pass checked that address at 03:01:25Z and it came back good;
+      the person parked.
+    </p>
+    <p>
+      <b>The collect half is still walking a book with almost nothing left on it.</b> Four
+      passes walked <span class="pill">600</span> people and wrote
+      <span class="pill">17</span> details on 4 of them. Of the 2,410 things those passes found,
+      <span class="pill">2,393</span> were already on file, which is
+      <span class="pill">99.3%</span>. This is lap <span class="pill">30</span> of the same 1,748
+      people. One address out of 600 people walked is what the thirtieth lap looks like, and the
+      prior week ran 155 details and 13 addresses on the same machinery.
+    </p>
+    <p>
+      <b>Nothing was written or sent, for the twenty-ninth day.</b> The outbound timers have been
+      off since 2026-11-30 by your own order, and the snapshot names that switch as the binding
+      constraint. Nobody has been reached for the first time on any of the eight days to 12-28.
+      The 08:20Z send still fires every morning: today it took <span class="pill">11</span>
+      parked leads and was refused at the key check before a word was written, the tenth morning
+      running.
+    </p>
+    <p>
+      <b>Enrichment did nothing, and is holding 28 people.</b> The transcript gate has been shut
+      for <span class="pill">53.6</span> hours in this block and the provider refusal behind it
+      has stood for <span class="pill">297.6</span> hours, with one 107-minute opening inside
+      that on 12-27. The research shelf is frozen where that opening left it: bundled
+      <span class="pill">7,512</span>, ready to write <span class="pill">4,985</span>, parked
+      people still missing a bundle 27 to <span class="pill">28</span>.
+    </p>
+    <p>
+      <b>And the shared OpenRouter account spent $11.01 in 24 hours.</b> Its lifetime usage went
+      1,617.3456 to 1,628.3577 between the two morning readings. The eight days before this one
+      spent $2.30 between them. Not one lead was enriched this cycle and no finder pass ran, so
+      whatever spent it, it was not the work these five repos do.
+    </p>
+  </div>
+
+  <h2>Where the day&rsquo;s one park came from, step by step</h2>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>Time</th><th>What happened</th><th>Where it was recorded</th></tr>
+      </thead>
+      <tbody>
+        <tr><td class="num">00:02:58Z</td><td>The lane&rsquo;s collect pass read 6 contact details off one creator, including a business email address, from the channel&rsquo;s own about text and page.</td><td>Filed under the lane&rsquo;s own method names.</td></tr>
+        <tr><td class="num">03:01:25Z</td><td>The lane&rsquo;s verify pass checked that one address against the deliverability service. It came back good, and the point was marked verified.</td><td>1 queued, 1 checked, 1 valid, 1 flipped. The other six runs had nothing to check.</td></tr>
+        <tr><td class="num">by 08:00Z</td><td>The person moved out of the waiting pool and into the pool of people ready to be written to.</td><td><code>parked_today: 1</code>, and the status move list reconciles exactly.</td></tr>
+        <tr class="total"><td class="num">08:20Z</td><td>The morning report counted it, and credited every one of those six details to a different caller of the same tool.</td><td><code>lane_email_points_added: 0</code> beside <code>other_lane_email_points_added: 1</code>.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>The three questions</h2>
+
+  <div class="q">
+    <div class="ask"><span class="qn">1</span><span>Why did the report give the lane&rsquo;s own work away?</span></div>
+    <p>
+      <b>Because it decided whose work a detail was by looking at where the lead sits now, and a
+      recovered lead has already moved.</b> Two different things call the same contact-research
+      tool: this lane, which walks the pool of people with no address, and a half-hourly job in
+      the automation repo, which researches whichever lead it was handed. Nothing in the stored
+      detail says which one wrote it. In November that confusion credited 160 of another
+      job&rsquo;s details to this lane and made a collapsing week read as a tripling, so the
+      report learned to tell them apart by the lead: a detail on somebody in the waiting pool is
+      this lane&rsquo;s, a detail on anybody else is not.
+    </p>
+    <p>
+      That test is read at report time, hours after the fact. The moment this lane succeeds, the
+      person it recovered leaves the waiting pool, so every detail it just found stops counting
+      as the lane&rsquo;s. The note in the code called that a safe understatement. It is the
+      opposite: the only details that stay in the pool are the ones that recovered nobody, so the
+      field a reader is told to open could <b>only ever report the passes that failed</b>. The
+      morning reports have been counting December&rsquo;s no-address days off it.
+    </p>
+    <p>
+      <b>Fixed, and checked against the real table.</b> A detail now also counts as this
+      lane&rsquo;s when the lane&rsquo;s own verify pass confirmed one of that lead&rsquo;s
+      addresses inside the same day, which is evidence the lane produced rather than a guess
+      about status. Today&rsquo;s cycle now reads 17 details and 1 address to the lane and
+      nothing to anyone else, where it read 11 and 0. The prior week goes from 2 addresses to
+      <span class="pill">13</span>. The November cycle that caused the original rule still splits
+      14 details to the lane and 159 to the other job, so the thing the rule was built to keep
+      out is still out.
+    </p>
+  </div>
+
+  <div class="q">
+    <div class="ask"><span class="qn">2</span><span>What spent $11 of OpenRouter credit on a day the pipeline enriched nobody?</span></div>
+    <p>
+      <b>Nothing in these five repos can say, and that is the honest answer.</b> The account&rsquo;s
+      own lifetime usage moved $11.01 between the 12-28 and 12-29 readings. For scale, the eight
+      days before that spent $2.30 in total, and $1.52 of it was the 116-lead burst through the
+      107-minute transcript window on 12-27. This cycle the enrichment chain ran
+      <span class="pill">0</span> batches, no finder pass ran, the reply classifier is switched
+      off and the email writers have not run since 11-30.
+    </p>
+    <p>
+      Only one repo keeps a per-task spend log, the lead finder, and it recorded
+      <span class="pill">$0</span>. Every other caller on that key writes nothing, which the
+      snapshot says plainly in its own scope note, so the account total is the only instrument
+      and it cannot name a spender. The practical effect: the runway reads
+      <span class="pill">25.6 days</span> on $281.64 left, where last week&rsquo;s rate would
+      have said years.
+    </p>
+    <p class="muted">
+      Worth one check when you have a minute: the automation repo ran about 390 ingest lines and
+      369 reply-draft lines inside this window and shares the same key. That is a candidate, not
+      a conclusion. If it matters, OpenRouter&rsquo;s own activity page breaks the spend down by
+      model and day, which no log here can.
+    </p>
+  </div>
+
+  <div class="q">
+    <div class="ask"><span class="qn">3</span><span>One dead key, how many blind instruments?</span></div>
+    <p>
+      <b>Three, and until this morning only two of them said so.</b> SmartLead has refused the API
+      key since 2026-12-20 10:46Z, now <span class="pill">213.2</span> hours. It stops the send,
+      which says so loudly every morning. It stops the mailbox band gate, which has judged nobody
+      for <span class="pill">231</span> consecutive runs and names the 401 as its reason, holding
+      85 suspended mailboxes that nothing can now release.
+    </p>
+    <p>
+      The third is the older inbox health gate, and it was reporting a clean fleet. It last ran
+      2026-12-19 10:45Z, the morning before the key died, because reading the mailbox list is the
+      first thing it does. Since then this report has published &ldquo;0 mailboxes paused, 0
+      resumed, 0 on health, 0 on warmup&rdquo; every morning for ten days, which reads as a gate
+      that looked at the fleet and found nothing wrong. Its twin one field below got a staleness
+      stamp on 12-12 for exactly this; it did not.
+    </p>
+    <p>
+      <b>Fixed.</b> Those counts now carry the age of the run they came from and a flag saying
+      whether the gate ran at all inside the cycle. Checked against the live state file this
+      morning: <span class="pill">237.2</span> hours old, stale, with the zeros still printed
+      beside it and no longer able to pass for a measurement.
+    </p>
+  </div>
+
+  <h2>What broke, and what is fixed</h2>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>What</th><th>Reading</th><th>State</th></tr>
+      </thead>
+      <tbody>
+        <tr class="fix">
+          <td><b>The recovery lane could not report a success</b></td>
+          <td>Whose work a contact detail was got decided by where the lead sits at report time, so a recovered person took the evidence with them on the way out. Today that filed the day&rsquo;s only recovered address to another caller. Over the 14 days to this morning, every lead outside the pool holding one of these details had an address of its own confirmed in the same window, so the whole &ldquo;other caller&rdquo; bucket was this lane&rsquo;s own successes.</td>
+          <td><b>Fixed.</b> Membership now also accepts the lane&rsquo;s own confirmed address as evidence. Re-measured on the real table: today 17 details and 1 address to the lane, the prior week 13 addresses, and November&rsquo;s contaminated cycle still correctly 14 to the lane and 159 to the other job.</td>
+        </tr>
+        <tr class="fix">
+          <td><b>A stopped health gate read as a healthy fleet</b></td>
+          <td>Ten days of &ldquo;0 paused, 0 resumed&rdquo; from a gate that last ran on 12-19 and cannot run while the SmartLead key is refused. The same staleness fault its twin was fixed for on 12-12.</td>
+          <td><b>Fixed.</b> The counts are dated and flagged stale. Verified live at 237.2 hours.</td>
+        </tr>
+        <tr>
+          <td><b>SmartLead refuses the API key</b></td>
+          <td><code>401 Invalid API Key</code> since 2026-12-20 10:46Z, 213.2 hours. Today&rsquo;s send took 11 parked leads and spent nothing on them.</td>
+          <td><b>Needs you.</b> The key is in the operator-managed env bank and no agent may touch it.</td>
+        </tr>
+        <tr>
+          <td><b>Transcript provider switched off</b></td>
+          <td>Decodo answers <code>403 user is disabled</code>, Supadata behind it answers 429. 297.6 hours standing, holding 28 people.</td>
+          <td><b>Needs you.</b> A support ticket or a replacement. Still small: 28 people, not a backlog.</td>
+        </tr>
+        <tr>
+          <td><b>$11.01 of OpenRouter credit, unattributed</b></td>
+          <td>4.8&times; the previous eight days combined, on a cycle that enriched nobody. No repo on that key keeps a log except the finder, which recorded $0.</td>
+          <td><b>Worth a look.</b> Not a repair any agent here can make. $281.64 left, 25.6 days at this rate.</td>
+        </tr>
+        <tr>
+          <td><b>The recovery book has nothing left on it</b></td>
+          <td>Lap 30 of 1,748 people, 99.3% of findings already on file, one address from 600 people walked.</td>
+          <td><b>Needs a decision.</b> Not a repair. See the first recommendation.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>What is still running, checked lane by lane</h2>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>Lane</th><th>This cycle</th><th>Verdict</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Recovery lane (collect)</td>
+          <td>4 passes, 600 people, 17 details on 4 of them, 1 address. Lap 30, book 1,748, stranded 3, 99.3% of findings already on file.</td>
+          <td><b>Working, and nearly out of road.</b> It produced the day&rsquo;s only park.</td>
+        </tr>
+        <tr>
+          <td>Recovery lane (verify)</td>
+          <td>7 runs, 1 with work: 1 address checked, 1 good, 1 person flipped. No refusals, no credit trouble.</td>
+          <td>Did its job the one time it had something to do.</td>
+        </tr>
+        <tr>
+          <td>Website resolution</td>
+          <td>2.8% of the 600 came back with no website, all four passes clean. 23 web searches, 11 candidate sites, 5 accepted, 6 refused by the ownership guard, 0 refused for payment.</td>
+          <td>Healthy. This is the near-zero stretch at the head of a lap, as predicted yesterday.</td>
+        </tr>
+        <tr>
+          <td>Enrichment chain</td>
+          <td>0 batches. Gate shut the whole cycle: 53.6h this block, 297.6h for the refusal behind it. Unit active, probing every 30 minutes, holding 28 people.</td>
+          <td>Alive and waiting on something that will not come back by itself.</td>
+        </tr>
+        <tr>
+          <td>Apify address recovery</td>
+          <td>0 batches, 203rd tick skipped on your 12-08 flag. Its own candidate book has been empty for 34 cycles.</td>
+          <td>Paused on purpose, over a book that was empty anyway.</td>
+        </tr>
+        <tr>
+          <td>Discovery (all lanes)</td>
+          <td>0 new channels, every sweep idle.</td>
+          <td>Paused on purpose since 2026-09-08.</td>
+        </tr>
+        <tr>
+          <td>Sending</td>
+          <td>0 emails, day 29. Timers off since 11-30 and the snapshot names that switch as the constraint. Nobody reached for the first time on any of the eight days to 12-28.</td>
+          <td>Off by your order.</td>
+        </tr>
+        <tr>
+          <td>Reply lane</td>
+          <td>0 runs, unit disabled since 11-30.</td>
+          <td>Off with the rest of the outbound timers.</td>
+        </tr>
+        <tr>
+          <td>Mailbox gates</td>
+          <td>Band gate judged nobody on its 231st run, 230.9h stale, 85 suspensions it owns and cannot release. Health gate 237.2h stale, same 401.</td>
+          <td>Both blind on one dead key. Clears when the key does.</td>
+        </tr>
+        <tr>
+          <td>YouTube keys</td>
+          <td>15 of 66 working, 50 over quota, 1 blocked.</td>
+          <td>Does not bite. The dead keys bought keyword search, which is paused.</td>
+        </tr>
+        <tr>
+          <td>Spend</td>
+          <td>$8.31 Anthropic, all of it this debrief, against a $75 soft ceiling. OpenRouter $11.01 across the account, $281.64 left.</td>
+          <td>Anthropic fine. OpenRouter is question 2.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>What to do next</h2>
+
+  <ol class="recs">
+    <li>
+      <b>Decide what refills the recovery book.</b> Still first. The lane recovered one person
+      today, which is the good news, and it took 600 people walked on the thirtieth lap to do it,
+      with 99.3% of everything it found already on file. The two things that would refill it are
+      lifting the discovery pause or restarting the Apify address lane in January, and that lane
+      ran out of candidates in November, so money alone does not restart it. This is a decision
+      about supply, not a repair.
+    </li>
+    <li>
+      <b>Replace the SmartLead API key.</b> Tenth morning, 213 hours. One dead key stops every
+      email, the inbox health check and the mailbox band gate at once, and holds 85 mailboxes
+      suspended with nothing able to release them. That stranded count only grows while the key is
+      dead. Yours alone.
+    </li>
+    <li>
+      <b>Find out what is spending OpenRouter credit.</b> $11.01 in a day against $2.30 for the
+      previous eight, on a cycle where this pipeline enriched nobody. It is not urgent at $281.64
+      left, and it is worth knowing before it is, because no repo on that key except the finder
+      writes a log and the finder said zero.
+    </li>
+    <li>
+      <b>Fix the transcript account.</b> 297.6 hours standing. Ranked below the two above because
+      it is holding 28 people rather than a backlog, and it stays on the list because a dead
+      provider gets expensive the moment supply comes back, which is the same decision as the
+      first item.
+    </li>
+    <li>
+      <b>Decide whether sending comes back on.</b> Twenty-nine days off by your own order, so the
+      zero is an instruction and not a fault. 4,985 written-ready people are sitting there and
+      nobody new has been reached in ten days. A new key alone does not change that.
+    </li>
+  </ol>
+
+  <div class="foot">
+    <b>Grounding.</b> Every figure above comes from
+    <code>logs/autopilot-debrief-2026-12-29.json</code>, covering 2026-12-28 08:00Z to
+    2026-12-29 08:00Z, except four readings taken directly and named where they appear: the
+    timestamps and method names behind the one recovery, queried from
+    <code>leads.contact_points</code> joined to <code>leads.lead_candidates</code>; the OpenRouter
+    daily usage series, read from <code>logs/openrouter-usage-samples.jsonl</code>; the health
+    gate&rsquo;s last run, read from <code>youtube-email-outreach-v1/.inbox-health-state.json</code>;
+    and this morning&rsquo;s 11-lead send line from <code>logs/orchestrator-2026-12-29.jsonl</code>,
+    which sits 20 minutes past the cycle boundary. <b>Verified, not assumed:</b> both fixes were
+    run against live data before they were committed. The attribution fix was re-measured on the
+    real table over three windows, today&rsquo;s (17 details and 1 address to the lane, 0 to
+    anyone else), the prior week (155 and 13), and the 2026-11-10 cycle the original rule was
+    written for (still 14 to the lane and 159 to the other job), and both buckets still add up to
+    every free detail in each window. The staleness fix was run against the real gate state file
+    and returned 237.2 hours, stale. Three new tests in
+    <code>tests/bloodhound-lane.test.ts</code> (116 pass) and five new cases in the debrief
+    selftest, with all 202 tests across the repo passing and the typecheck clean.
+    <b>One limit, stated plainly:</b> the attribution fix reads a confirmed address as proof the
+    lane did the work. If the half-hourly job in the automation repo ever both researches a lead
+    and confirms its address inside one day, that lead would now count as this lane&rsquo;s. It
+    looked up zero rows every half hour this cycle, and the November re-measurement shows the
+    population it does touch is still correctly excluded, so the risk is real and currently
+    unexercised.
+  </div>
+
+</div>
