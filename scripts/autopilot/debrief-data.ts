@@ -778,6 +778,31 @@ export type FleetFacts = {
   /** Largest single pull in the gate's retained history, for scale. */
   gate_biggest_pull: number | null;
   gate_biggest_pull_at: string | null;
+  /** HOW OLD THAT RUN IS, AND WHETHER IT HAPPENED IN THIS CYCLE (2026-12-29).
+   *
+   *  The 2026-12-12 fix gave the band gate `band_gate_age_hours` / `band_gate_stale`
+   *  because every `band_*` figure is read off its newest retained run and nothing asked
+   *  when that run was. The OLD gate's figures in this same block are read the same way —
+   *  `gate_paused`, `gate_resumed` and the whole health/warmup/unexplained split come off
+   *  the last entry in its history — and they were left undated.
+   *
+   *  So they republished a stopped gate's last working day as this cycle's, for ten days.
+   *  The gate's last run was 2026-12-19T10:45:31Z; from 2026-12-20 the send path aborts at
+   *  SmartLead's key preflight (`401 Unauthorized on /email-accounts/`), which is the very
+   *  first thing `ensureInboxHealthFresh()` does, so the gate has not run since and cannot.
+   *  This block kept printing `gate_paused: 0`, `gate_resumed: 0` and `0 / 0 / 0` on the
+   *  split — which reads as a gate that looked at the fleet this morning and pulled nobody,
+   *  the one reading that says the deliverability side is fine. It is the same 401 that
+   *  `band_gate_idle_reason` names one field below, and the two gates went blind together.
+   *
+   *  `gate_age_hours` is the age of `gate_last_run` at the cycle end and `gate_stale` is
+   *  whether the gate produced NO run inside the cycle at all. READ gate_stale BEFORE every
+   *  `gate_*` figure above: when it is true each one is a true reading of an older day and
+   *  none of them is this cycle. The counts are deliberately left alone, exactly as the
+   *  band fix left its own — the reading is sound, what was missing is the date it is sound
+   *  about. Both null without a window or a readable stamp: unknown, and NOT a fresh gate. */
+  gate_age_hours: number | null;
+  gate_stale: boolean | null;
   /** The band gate in automator, which took over health pauses on 2026-10-15T22:57Z and
    *  is now the thing that decides how many mailboxes can send. Its bands say the fleet's
    *  size in one number each: `stop` is suspended, `watch` is on its way there. */
@@ -1045,6 +1070,8 @@ const NO_FLEET: FleetFacts = {
   gate_paused_total: null,
   gate_biggest_pull: null,
   gate_biggest_pull_at: null,
+  gate_age_hours: null,
+  gate_stale: null,
   band_gate_run_at: null,
   band_normal: null,
   band_watch: null,
@@ -1094,17 +1121,22 @@ const NO_FLEET: FleetFacts = {
 /** Parse the inbox health gate's own state file. Pure, so the selftest can feed it one.
  *  The gate owns this file's shape in the email repo and may change it, so every field
  *  is optional on the way in: a rename costs one null, never the block. */
-export function inboxGateFacts(raw: unknown, adopted: Record<string, string[]> = {}): Pick<
+export function inboxGateFacts(
+  raw: unknown,
+  adopted: Record<string, string[]> = {},
+  window: { sinceISO: string; untilISO: string } | null = null,
+): Pick<
   FleetFacts,
   'gate_last_run' | 'gate_paused' | 'gate_resumed' | 'gate_paused_on_health'
   | 'gate_paused_on_warmup' | 'gate_paused_unexplained' | 'gate_paused_total'
-  | 'gate_biggest_pull' | 'gate_biggest_pull_at'
+  | 'gate_biggest_pull' | 'gate_biggest_pull_at' | 'gate_age_hours' | 'gate_stale'
 > {
   const blank = {
     gate_last_run: null, gate_paused: null, gate_resumed: null,
     gate_paused_on_health: null, gate_paused_on_warmup: null,
     gate_paused_unexplained: null,
     gate_paused_total: null, gate_biggest_pull: null, gate_biggest_pull_at: null,
+    gate_age_hours: null, gate_stale: null,
   };
   if (!raw || typeof raw !== 'object') return blank;
   const s = raw as {
@@ -1152,6 +1184,16 @@ export function inboxGateFacts(raw: unknown, adopted: Record<string, string[]> =
     const n = Array.isArray(h?.paused) ? h.paused.length : 0;
     if (!biggest || n > biggest.n) biggest = { at: typeof h?.at === 'string' ? h.at : null, n };
   }
+  // Date the reading every count above comes from. `lastRunAt` is the gate's own "when I
+  // last ran" and the counts come off the newest history entry; the gate writes both in the
+  // same run, so take the OLDER of whichever are readable. A stamp that moved without an
+  // entry behind it must never make a stale count read as fresh.
+  const runMs = typeof s.lastRunAt === 'string' ? Date.parse(s.lastRunAt) : NaN;
+  const entryMs = typeof last?.at === 'string' ? Date.parse(last.at) : NaN;
+  const stamps = [runMs, entryMs].filter((n) => Number.isFinite(n));
+  const readingMs = stamps.length > 0 ? Math.min(...stamps) : NaN;
+  const untilMs = window ? Date.parse(window.untilISO) : NaN;
+  const sinceMs = window ? Date.parse(window.sinceISO) : NaN;
   return {
     gate_last_run: typeof s.lastRunAt === 'string' ? s.lastRunAt : null,
     gate_paused: last ? (Array.isArray(last.paused) ? last.paused.length : null) : null,
@@ -1162,6 +1204,14 @@ export function inboxGateFacts(raw: unknown, adopted: Record<string, string[]> =
     gate_paused_total: paused ? Object.keys(paused).length : null,
     gate_biggest_pull: biggest?.n ?? null,
     gate_biggest_pull_at: biggest?.at ?? null,
+    // See the FleetFacts block: the band gate got these on 2026-12-12 and its undated twin
+    // in the same block then republished a stopped gate's last working day for ten days.
+    gate_age_hours: Number.isFinite(readingMs) && Number.isFinite(untilMs)
+      ? Number(((untilMs - readingMs) / 3_600_000).toFixed(1))
+      : null,
+    gate_stale: Number.isFinite(readingMs) && Number.isFinite(sinceMs)
+      ? readingMs < sinceMs
+      : null,
   };
 }
 
@@ -1752,7 +1802,9 @@ export function fleetFacts(
       prior?.not_live_reasons ?? null,
       comparable,
     ),
-    ...inboxGateFacts(gateState, band.reasons),
+    // Same cycle window the band gate is dated against: both gates are read off their own
+    // newest run and both can stop producing one without the timer or the units saying so.
+    ...inboxGateFacts(gateState, band.reasons, bandWindow),
     band_gate_run_at: band.band_gate_run_at,
     band_normal: band.band_normal,
     band_watch: band.band_watch,
@@ -3040,7 +3092,26 @@ export function sendPlanHealth(
       'bands line all of whose counts are zero is a run that judged nobody, and an ' +
       'unreadable summary wording still counts as a judgement, because unknown must never ' +
       'read as nobody). band_owned_offline is a floor while it holds, for the same reason ' +
-      'as above. Null, not false, when the roster cannot be read.',
+      'as above. Null, not false, when the roster cannot be read. ' +
+      'AND READ gate_stale BEFORE EVERY gate_* FIGURE, THE SAME WAY (2026-12-29): that fix ' +
+      'dated the band gate and left its twin in this block undated, and both figures are ' +
+      'read off their own gate\'s newest run. gate_paused, gate_resumed and the whole ' +
+      'health / warmup / unexplained split come off the last entry in the old gate\'s ' +
+      'history, so a gate that stops running republishes its last working day as this ' +
+      'cycle\'s, every morning, which is the 2026-12-12 lesson in the field directly above ' +
+      'it. It did for ten days. The gate last ran 2026-12-19T10:45:31Z and from 2026-12-20 ' +
+      'the send path aborts at SmartLead\'s key preflight (401 on /email-accounts/), which ' +
+      'is the first thing ensureInboxHealthFresh() does, so it has not run since and ' +
+      'cannot — and this block kept printing gate_paused 0, gate_resumed 0 and 0 / 0 / 0 on ' +
+      'the split, which reads as a gate that looked at the fleet this morning and pulled ' +
+      'nobody: the one reading that says deliverability is fine. It is the same 401 ' +
+      'band_gate_idle_reason names, and the two gates went blind together on the same day. ' +
+      'gate_age_hours is the age of that run at the cycle end and gate_stale is whether the ' +
+      'gate produced no run inside the cycle at all; when it is true every gate_* count is ' +
+      'a true reading of an older day and none of them is today. The counts are left alone ' +
+      'on purpose, exactly as the band fix left its own. gate_paused_total is the standing ' +
+      'registry and stays true while stale. Both null without a readable stamp: unknown, ' +
+      'and NOT a fresh gate.',
   };
 }
 

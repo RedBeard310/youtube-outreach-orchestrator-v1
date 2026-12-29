@@ -2260,6 +2260,53 @@ ok('a state file with no history yet reports no run rather than zero pauses',
   (() => { const g = inboxGateFacts({ lastRunAt: 'x', pausedByGate: {} }); return [g.gate_paused, g.gate_paused_total]; })(),
   [null, 0]);
 
+// The 2026-12-29 shape: the gate stopped running on the SmartLead 401 and this block kept
+// publishing its last working day's zeros as this cycle's fleet. The counts stay; they are
+// now dated, the same way the band gate was on 2026-12-12.
+const GATE_WINDOW = { sinceISO: '2026-12-28T08:00:00.000Z', untilISO: '2026-12-29T08:00:00.000Z' };
+ok('a gate that has not run in ten days says so beside its zeros',
+  (() => {
+    const g = inboxGateFacts({
+      lastRunAt: '2026-12-19T10:45:31.453Z',
+      pausedByGate: {},
+      history: [{ at: '2026-12-19T10:45:31.453Z', paused: [], resumed: [] }],
+    }, {}, GATE_WINDOW);
+    return [g.gate_paused, g.gate_resumed, g.gate_stale, g.gate_age_hours];
+  })(),
+  [0, 0, true, 237.2]);
+ok('a gate that ran inside the cycle is not stale',
+  (() => {
+    const g = inboxGateFacts({
+      lastRunAt: '2026-12-28T10:45:31.453Z',
+      pausedByGate: {},
+      history: [{ at: '2026-12-28T10:45:31.453Z', paused: ['a@x.com'], resumed: [] }],
+    }, {}, GATE_WINDOW);
+    return [g.gate_stale, g.gate_age_hours];
+  })(),
+  [false, 21.2]);
+ok('no window leaves the age unknown rather than fresh',
+  (() => { const g = inboxGateFacts(GATE_STATE); return [g.gate_stale, g.gate_age_hours]; })(),
+  [null, null]);
+ok('an unreadable stamp is unknown, not a fresh gate',
+  (() => {
+    const g = inboxGateFacts({ lastRunAt: 'x', pausedByGate: {}, history: [{ at: 'x', paused: [] }] },
+      {}, GATE_WINDOW);
+    return [g.gate_stale, g.gate_age_hours];
+  })(),
+  [null, null]);
+// A stamp that moved without a history entry behind it must not date the counts, which
+// come off the entry: take the older of the two readable stamps.
+ok('the counts are dated by the run they come from, not by the newer stamp',
+  (() => {
+    const g = inboxGateFacts({
+      lastRunAt: '2026-12-28T10:45:31.453Z',
+      pausedByGate: {},
+      history: [{ at: '2026-12-19T10:45:31.453Z', paused: [], resumed: [] }],
+    }, {}, GATE_WINDOW);
+    return [g.gate_stale, g.gate_age_hours, g.gate_last_run];
+  })(),
+  [true, 237.2, '2026-12-28T10:45:31.453Z']);
+
 // The 2026-10-16 shape: the band gate adopted the health pauses out of the old registry,
 // so the old registry knows nothing about the mailboxes its own history says it paused.
 const ADOPTED_STATE = {
