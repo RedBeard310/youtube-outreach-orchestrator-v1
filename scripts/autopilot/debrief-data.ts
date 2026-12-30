@@ -8657,6 +8657,22 @@ async function main(): Promise<void> {
         'unknowable and NOT zero). brave_searches/brave_candidates/brave_accepted/' +
         'gate_rejected/social_only are the arithmetic behind it, named by the same function ' +
         'the alarm uses so the two cannot disagree. ' +
+        'AND resolution_ok NOW MEANS THE PASS REALLY RESOLVED MOST OF ITS LEADS ' +
+        '(2026-12-30): the attribution was gated on the 70% alarm bar alone, so every pass ' +
+        'under it fell through to a name documented as "resolved sites for most of its ' +
+        'leads, whatever is wrong is not website resolution" — which 40% of a pass is not. ' +
+        'The 2026-12-29 cycle is the shape: its third pass resolved NO website for 90 of 150 ' +
+        'leads (60%), Brave found a real candidate for 76 of 96 searches and the ownership ' +
+        'gate refused SEVENTY, the exact condition ownership_gate exists to name, and cause, ' +
+        'cycle.site.worst_cause and every by_pass row published resolution_ok with ' +
+        'passes_collapsed:0 beside them. That is the one reading that says resolution is ' +
+        'fine, published about the worst pass of the day, in the field the 12-14 note sends ' +
+        'a reader to BEFORE deciding anything costs money. resolution_ok is now claimed only ' +
+        'under 50% no-site and the band up to the alarm bar is attributed off the pass own ' +
+        'counters. THESE NAMES ARE ATTRIBUTION, NOT SEVERITY: ownership_gate on a 55% pass ' +
+        'says what held that pass back, not that a human must act. Severity is no_site_pct, ' +
+        'passes_collapsed and the yield alarm, and none of them moved — the hourly collapse ' +
+        'alarm still fires only at the alarm bar. ' +
         'AND READ site_resolution.methods_found BEFORE CALLING A ZERO-POINT PASS DEAD: the ' +
         'insert counts only rows it really wrote, so a lead whose points are all already ' +
         'stored scores 0 and reads identically to a lead the methods found nothing on. On ' +

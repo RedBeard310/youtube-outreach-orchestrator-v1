@@ -1313,6 +1313,72 @@ test('noSiteCause: a healthy pass under the alarm bar reads resolution_ok', () =
   assert.equal(noSiteCause(a), 'resolution_ok');
 });
 
+// --- resolution_ok may not be claimed of a minority.  2026-12-30 -------------------
+//
+// THE REGRESSION THESE EXIST FOR. The attribution was gated on the 70% alarm bar
+// alone, so a pass that resolved a site for FORTY PERCENT of its leads fell through
+// to a name documented as "resolved sites for most of its leads; whatever is wrong is
+// not website resolution". The 2026-12-29 cycle's third pass resolved nothing for 90
+// of 150 (60%), Brave found a real candidate for 76 of 96 searches and the ownership
+// gate refused 70 of them, and cause / worst_cause / every by_pass row said
+// resolution_ok with passes_collapsed:0 beside them.
+test('noSiteCause: a 60% no-site pass is attributed, never resolution_ok', () => {
+  // 150 leads, 90 with no site; Brave searched 96, found 76 candidates, kept 6.
+  const log = [
+    attPass(attIds(0, 150), { hit: 20, none: 3 }),
+    attPass(attIds(5000, 150), { hit: 4, none: 90 }),
+    braveLine(96, 76, 20, 0, 0),
+  ].join('\n');
+  const a = collectPassAttribution(log)!;
+  assert.equal(a.noSite, 90);
+  assert.equal(Number(a.noSitePct.toFixed(0)), 60, 'under the 70 alarm bar, over the 50 ok bar');
+  assert.equal(a.braveGateRejected, 70);
+  assert.equal(searchDied(a), false, 'nothing was refused: this is not a spend decision');
+  assert.equal(noSiteCause(a), 'ownership_gate',
+    'the gate threw out 70 of 76 candidates and that is what the pass should say');
+});
+
+test('noSiteCause: the ok bar can never outrank the alarm bar', () => {
+  // A caller handing okPct above alarmPct must not be able to make a collapsed pass
+  // read as fine — the collapse bar is the floor on attribution, always.
+  const log = [
+    attPass(attIds(0, 100), { hit: 20, none: 2 }),
+    attPass(attIds(5000, 100), { hit: 1, none: 85 }),
+    braveLine(90, 70, 18, 0, 0),
+  ].join('\n');
+  const a = collectPassAttribution(log)!;
+  assert.equal(Number(a.noSitePct.toFixed(0)), 85);
+  assert.equal(noSiteCause(a, 70, 95), 'ownership_gate');
+});
+
+test('noSiteCause: a genuinely site-less slice in the band names the book, not the gate', () => {
+  // Same band, other half bigger: Brave answered and the hits were social, so this is
+  // the book and not the ownership gate. Attribution, not severity.
+  const log = [
+    attPass(attIds(0, 100), { hit: 20, none: 2 }),
+    attPass(attIds(5000, 100), { hit: 3, none: 55 }),
+    braveLine(60, 12, 45, 0, 0),
+  ].join('\n');
+  const a = collectPassAttribution(log)!;
+  assert.equal(Number(a.noSitePct.toFixed(0)), 55);
+  assert.equal(noSiteCause(a), 'no_candidates');
+});
+
+test('noSiteCause: a dead plan still outranks the ok bar on a pass that resolved most', () => {
+  // The whole point of naming the two faults ahead of resolution_ok: a pass can burn
+  // its plan and still resolve most of its leads off stored sites. Unchanged by the
+  // 12-30 fix.
+  const log = [
+    attPass(attIds(0, 100), { hit: 20, none: 2 }),
+    [REFUSAL, attPass(attIds(5000, 100), { hit: 20, none: 10 })].join('\n'),
+    braveLine(20, 4, 2, 18, 0),
+  ].join('\n');
+  const a = collectPassAttribution(log)!;
+  assert.equal(Number(a.noSitePct.toFixed(0)), 10, 'resolution was fine');
+  assert.equal(searchDied(a), true);
+  assert.equal(noSiteCause(a), 'search_dead');
+});
+
 // --- A note that says "this cycle" must mean this cycle (2026-10-23) -----------------
 //
 // The first_touch note froze 2026-10-17's own pair into its wording and re-stated it

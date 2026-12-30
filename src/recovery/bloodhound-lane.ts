@@ -2711,7 +2711,33 @@ export function collectPassAttribution(
  *  The two faults are named ahead of `resolution_ok` on purpose: a pass can search with
  *  no key, or burn through its plan, and still resolve most of its leads off stored
  *  sites. That is worth saying. Read `noSitePct` beside this to know whether it cost the
- *  pass anything. */
+ *  pass anything.
+ *
+ *  `resolution_ok` MEANS WHAT IT SAYS, AND IT USED TO BE CLAIMED OF A MINORITY
+ *  (2026-12-30). The attribution was gated on one number, the 70% alarm bar, so every
+ *  pass under it fell through to a name whose documented meaning two lines up is "the
+ *  pass resolved sites for MOST of its leads" and "whatever is wrong is not website
+ *  resolution". A pass resolving 40% of its leads is not most of them. The 2026-12-29
+ *  cycle is the shape: its third collect pass resolved NO website for 90 of 150 leads
+ *  (60%), Brave found a real candidate for 76 of its 96 searches and the strict
+ *  ownership gate refused SEVENTY of them, which is the exact condition `ownership_gate`
+ *  exists to name — and `cause`, `worst_cause` and every `by_pass[].cause` published
+ *  `resolution_ok` with `passes_collapsed: 0` beside it, because 60 is under 70. That
+ *  is the one reading that says resolution is fine, published about the worst pass of
+ *  the day, in the field the 2026-12-14 note tells a reader to open BEFORE deciding
+ *  anything costs money.
+ *
+ *  So `resolution_ok` is now claimed only when the pass really did resolve most of its
+ *  leads (`noSitePct < okPct`, 50 by default), and the band between there and the alarm
+ *  bar is attributed off the pass's own counters like any other no-site pass.
+ *
+ *  THESE NAMES ARE ATTRIBUTION, NOT SEVERITY. `ownership_gate` on a 55% pass says what
+ *  held that pass back, not that anything is broken or that a human must act — the gate
+ *  is deliberate (2026-08-18 audit) and buys nothing back. Severity is `noSitePct`,
+ *  `passes_collapsed` and the yield alarm, none of which this fix touches: the hourly
+ *  collapse alarm still fires at `alarmPct` and nothing under it has become an alarm.
+ *  `search_off` and `search_dead` still outrank the bar entirely, so a dead plan on a
+ *  pass that resolved everything off stored sites is still named first. */
 export type NoSiteCause =
   | 'search_off'
   | 'search_dead'
@@ -2758,10 +2784,14 @@ export function searchDied(
 export function noSiteCause(
   att: NonNullable<ReturnType<typeof collectPassAttribution>>,
   alarmPct = 70,
+  /** The bar `resolution_ok` has to clear: a pass may only be called fine about
+   *  website resolution when it resolved a site for MOST of its leads. Never above
+   *  `alarmPct` — a pass at the collapse bar must always be attributed. */
+  okPct = 50,
 ): NoSiteCause {
   if ((att.braveUnconfigured ?? 0) > 0) return 'search_off';
   if (searchDied(att)) return 'search_dead';
-  if (att.noSitePct < alarmPct) return 'resolution_ok';
+  if (att.noSitePct < Math.min(okPct, alarmPct)) return 'resolution_ok';
   if (att.braveCandidates === null || att.braveGateRejected === null) return 'unmeasured';
   // Which half of the no-site leads is bigger: the ones Brave could not find a
   // candidate for, or the ones whose candidate the gate threw out.
