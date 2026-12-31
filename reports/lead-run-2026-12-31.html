@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lead Run Debrief 2026-12-31</title>
+<style>
+  :root {
+    --bg: #f4f6f8; --panel: #ffffff; --panel-2: #eef2f5; --ink: #16202a; --ink-soft: #4a5b69;
+    --line: #d8e0e6; --teal: #0d7d7d; --teal-soft: #0d7d7d22; --amber: #b8760a; --amber-soft: #b8760a1a;
+    --red: #b23b3b; --red-soft: #b23b3b18; --good: #1f8a5b; --shadow: 0 1px 2px #16202a0d, 0 8px 24px #16202a0a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e141a; --panel: #161f28; --panel-2: #1c2731; --ink: #e7edf2; --ink-soft: #9fb0bd;
+      --line: #263442; --teal: #3fc3c3; --teal-soft: #3fc3c31f; --amber: #e0a94a; --amber-soft: #e0a94a1c;
+      --red: #e07a7a; --red-soft: #e07a7a1c; --good: #55c48c; --shadow: 0 1px 2px #0006, 0 10px 30px #0004;
+    }
+  }
+  :root[data-theme="light"] {
+    --bg: #f4f6f8; --panel: #ffffff; --panel-2: #eef2f5; --ink: #16202a; --ink-soft: #4a5b69;
+    --line: #d8e0e6; --teal: #0d7d7d; --teal-soft: #0d7d7d22; --amber: #b8760a; --amber-soft: #b8760a1a;
+    --red: #b23b3b; --red-soft: #b23b3b18; --good: #1f8a5b; --shadow: 0 1px 2px #16202a0d, 0 8px 24px #16202a0a;
+  }
+  :root[data-theme="dark"] {
+    --bg: #0e141a; --panel: #161f28; --panel-2: #1c2731; --ink: #e7edf2; --ink-soft: #9fb0bd;
+    --line: #263442; --teal: #3fc3c3; --teal-soft: #3fc3c31f; --amber: #e0a94a; --amber-soft: #e0a94a1c;
+    --red: #e07a7a; --red-soft: #e07a7a1c; --good: #55c48c; --shadow: 0 1px 2px #0006, 0 10px 30px #0004;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 940px; margin: 0 auto; padding: 40px 22px 80px; }
+  .eyebrow { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); font-weight: 600; }
+  h1 { font-size: clamp(28px, 5vw, 40px); line-height: 1.12; margin: 10px 0 6px; text-wrap: balance; letter-spacing: -.02em; }
+  h2 { font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-soft); margin: 44px 0 16px; font-weight: 700; }
+  h3 { font-size: 18px; margin: 0 0 6px; letter-spacing: -.01em; }
+  p { margin: 0 0 14px; }
+  .lede { font-size: 18px; color: var(--ink-soft); max-width: 68ch; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--amber-soft); color: var(--amber); letter-spacing: .02em; }
+  .tag.red { background: var(--red-soft); color: var(--red); }
+  .tag.good { background: var(--teal-soft); color: var(--teal); }
+  .grid { display: grid; gap: 14px; }
+  .stats { grid-template-columns: repeat(4, 1fr); margin-top: 26px; }
+  @media (max-width: 720px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; box-shadow: var(--shadow); }
+  .stat .n { font-size: 30px; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .stat .l { font-size: 12.5px; color: var(--ink-soft); margin-top: 3px; }
+  .stat .s { font-size: 12px; margin-top: 8px; font-weight: 600; }
+  .up { color: var(--good); } .down { color: var(--red); } .warn { color: var(--amber); }
+  .accent-red { border-left: 3px solid var(--red); }
+  .accent-teal { border-left: 3px solid var(--teal); }
+  .accent-amber { border-left: 3px solid var(--amber); }
+
+  .strip { display: flex; align-items: flex-end; gap: 6px; height: 150px; padding: 14px 14px 10px; overflow-x: auto; }
+  .col { flex: 1 0 44px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; }
+  .bar { width: 100%; border-radius: 3px 3px 0 0; background: var(--teal); opacity: .9; }
+  .bar.zero { background: var(--line); height: 4px !important; }
+  .bar.bad { background: var(--amber); }
+  .bar.good { background: var(--good); }
+  .col .cap { font-size: 11px; color: var(--ink-soft); margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .col .vn { font-size: 12px; font-weight: 700; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-soft); padding: 0 14px 14px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+
+  .q { border-radius: 14px; padding: 20px 22px; margin-bottom: 14px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
+  .q .ask { font-size: 17px; font-weight: 700; color: var(--ink); margin-bottom: 10px; display: flex; gap: 10px; align-items: baseline; }
+  .q .ask .qn { color: var(--red); font-weight: 800; flex: 0 0 auto; }
+  .q p { color: var(--ink-soft); }
+  .q b { color: var(--ink); }
+  .pill { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--ink); background: var(--panel-2); padding: 1px 7px; border-radius: 6px; border: 1px solid var(--line); white-space: nowrap; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; background: var(--panel-2); padding: 1px 5px; border-radius: 5px; border: 1px solid var(--line); }
+  table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+  th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); }
+  td .num { font-variant-numeric: tabular-nums; font-weight: 650; }
+  tr.total td { background: var(--panel-2); font-weight: 700; }
+  .fix td:first-child { color: var(--good); font-weight: 650; }
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); margin-bottom: 14px; }
+  ol.recs { padding-left: 0; list-style: none; counter-reset: r; margin: 0; }
+  ol.recs li { counter-increment: r; position: relative; padding: 14px 16px 14px 52px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px; box-shadow: var(--shadow); }
+  ol.recs li::before { content: counter(r); position: absolute; left: 14px; top: 14px; width: 26px; height: 26px; border-radius: 8px; background: var(--teal-soft); color: var(--teal); font-weight: 800; font-size: 14px; display: grid; place-items: center; }
+  ol.recs b { color: var(--ink); }
+  .foot { margin-top: 46px; padding: 16px 18px; border-radius: 12px; background: var(--amber-soft); border: 1px solid var(--line); font-size: 14px; color: var(--ink-soft); }
+  .foot b { color: var(--ink); }
+  .muted { color: var(--ink-soft); font-size: 13.5px; }
+  pre { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 14px; overflow-x: auto; font-size: 13px; line-height: 1.5; margin: 0 0 14px; }
+</style>
+
+<div class="wrap">
+
+  <div class="eyebrow">Lead Run Debrief &middot; YouTube outreach</div>
+  <h1>2026-12-31: nobody moved, because the one address the lane found in 549 people does not work</h1>
+
+  <p class="lede">
+    The recovery lane walked <b>549 people</b> across four passes and turned up exactly one email
+    address. Four hours later it checked that address and the check came back with nothing
+    deliverable, so nobody was moved into the pool ready to be written to. Not one lead in a
+    158,223-lead book changed status in 24 hours. Nothing broke to cause that. The lane is on the
+    thirty-first pass over the same 1,744 people and <b>98.3%</b> of what it found was already on
+    file.
+  </p>
+
+  <p>
+    <span class="tag red">0 people parked, the first zero since 12-27</span>
+    <span class="tag red">1 address found in 549 walked, and it bounced</span>
+    <span class="tag red">SmartLead key refused 261 hours, 12th morning</span>
+    <span class="tag">0 emails, day 31 of your own order</span>
+    <span class="tag good">0 fatal errors, no halt flag</span>
+    <span class="tag good">one fix shipped</span>
+  </p>
+
+  <div class="grid stats">
+    <div class="card stat accent-red">
+      <div class="n">0</div>
+      <div class="l">people parked in 24 hours</div>
+      <div class="s down">and nothing else in the book changed status either</div>
+    </div>
+    <div class="card stat accent-red">
+      <div class="n">1 of 549</div>
+      <div class="l">people walked who gave an address</div>
+      <div class="s down">checked at 12:00Z, no deliverable address</div>
+    </div>
+    <div class="card stat accent-red">
+      <div class="n">261h</div>
+      <div class="l">SmartLead has refused the API key</div>
+      <div class="s down">12th morning, 85 mailboxes stranded, 2 gates blind</div>
+    </div>
+    <div class="card stat accent-amber">
+      <div class="n">346h</div>
+      <div class="l">the transcript provider has been switched off</div>
+      <div class="s warn">enrichment shut 101.6h in this block, holding 31 people</div>
+    </div>
+  </div>
+
+  <h2>The shape of the day</h2>
+
+  <div class="card">
+    <p>
+      <b>Nothing moved, and the report can prove it rather than assume it.</b> The pool ready to be
+      written to held at <span class="pill">7,543</span> and the pool waiting on a contact detail
+      held at <span class="pill">2,753</span>. The whole book stayed at
+      <span class="pill">158,223</span> leads, the list of status moves is empty, and the report
+      marks that list complete, so this is a real standstill and not a gap in the measurement.
+      There was no bulk re-stamp this cycle either, which is the other thing that can make these
+      numbers sit still.
+    </p>
+    <p>
+      <b>The lane did a full day of work for one address.</b> Four collect passes walked
+      <span class="pill">549</span> people and wrote <span class="pill">21</span> contact details
+      across <span class="pill">6</span> of them. The methods turned up
+      <span class="pill">1,262</span> things in total and <span class="pill">1,241</span> of those
+      were details this pipeline already held. Exactly one was an email address. The thirtieth lap
+      over the book closed at 16:01Z and the thirty-first opened behind it, over the same
+      <span class="pill">1,744</span> people.
+    </p>
+    <p>
+      <b>That one address failed its check.</b> At 12:00:14Z the verify pass took it, checked it,
+      found no deliverable address and flipped nobody. Verify ran <span class="pill">6</span> times
+      in the cycle and had something to do once. The other five runs had an empty queue, which is
+      the queue being drained rather than the lane being stuck. No credit ran out and nothing was
+      refused on ownership.
+    </p>
+    <p>
+      <b>Nothing was written or sent, for the thirty-first day.</b> The outbound timers have been
+      off since 2026-11-30 by your own order and the report still names that switch as the binding
+      constraint. Nobody has been reached for the first time on any of the eight days to 12-30.
+      This morning's 08:20Z send took <span class="pill">11</span> parked leads and was refused at
+      the key check before a word was written, the twelfth in a row.
+    </p>
+    <p>
+      <b>Enrichment did nothing, and the shelf did not even grow.</b> The transcript gate has been
+      shut <span class="pill">101.6</span> hours in this block, on a provider refusal standing for
+      <span class="pill">345.6</span> hours. Bundled held at <span class="pill">7,512</span>, ready
+      to write at <span class="pill">4,985</span>, and the parked people still missing a bundle
+      held at <span class="pill">31</span>. That last number is flat because nobody arrived today,
+      not because the gate opened.
+    </p>
+  </div>
+
+  <h2>People parked per day, last nine days</h2>
+
+  <div class="tablewrap">
+    <div class="strip">
+      <div class="col"><div class="vn">0</div><div class="bar zero"></div><div class="cap">12-23</div></div>
+      <div class="col"><div class="vn">4</div><div class="bar good" style="height:67%"></div><div class="cap">12-24</div></div>
+      <div class="col"><div class="vn">2</div><div class="bar" style="height:33%"></div><div class="cap">12-25</div></div>
+      <div class="col"><div class="vn">0</div><div class="bar zero"></div><div class="cap">12-26</div></div>
+      <div class="col"><div class="vn">0</div><div class="bar zero"></div><div class="cap">12-27</div></div>
+      <div class="col"><div class="vn">1</div><div class="bar" style="height:17%"></div><div class="cap">12-28</div></div>
+      <div class="col"><div class="vn">1</div><div class="bar" style="height:17%"></div><div class="cap">12-29</div></div>
+      <div class="col"><div class="vn">3</div><div class="bar good" style="height:50%"></div><div class="cap">12-30</div></div>
+      <div class="col"><div class="vn">0</div><div class="bar zero"></div><div class="cap">12-31</div></div>
+    </div>
+    <div class="legend">
+      <span><span class="dot" style="background:var(--good)"></span>three or more</span>
+      <span><span class="dot" style="background:var(--teal)"></span>one or two</span>
+      <span><span class="dot" style="background:var(--line)"></span>nobody</span>
+      <span>Nine days, 11 people. The prior seven days ran 163 contact details and 13 addresses on the same machinery.</span>
+    </div>
+  </div>
+
+  <h2>The day&rsquo;s 21 contact details, and the one address among them</h2>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>Time</th><th>What happened</th><th>Who</th></tr>
+      </thead>
+      <tbody>
+        <tr><td class="num">09:01:34Z</td><td>First collect pass dispatched, 150 people. It resolved no website for 135 of them, because the ownership guard refused the candidate sites a web search handed it.</td><td>Lap 30 still running, 1,745 people on the book.</td></tr>
+        <tr><td class="num">09:01:48Z</td><td><b>The about text on one channel gave a business email address</b>, plus a phone number, a social profile, a website and a domain record.</td><td>Jasmine&rsquo;s Guide to Vancouver, Washington, 3,030 subscribers.</td></tr>
+        <tr><td class="num">09:02:01Z</td><td>Seven details off a clinic: four social profiles, a website, a domain record, and a phone number four seconds later. No address.</td><td>LasikPlus Vision Center, 3,100 subscribers.</td></tr>
+        <tr><td class="num">09:02:03Z</td><td>Four details, all social profiles, a website and a domain record. No address.</td><td>Thomas Tong, 13,100 subscribers.</td></tr>
+        <tr><td class="num">12:00:14Z</td><td><b>Verify checked the one address and found nothing deliverable.</b> Nobody flipped. The lead was already marked as having a bad address and still is.</td><td>Jasmine&rsquo;s Guide to Vancouver, Washington.</td></tr>
+        <tr><td class="num">16:01:32Z</td><td>Second pass, the 99 people left on lap 30. It resolved no website for 92 of them, same guard, same reason. Lap 30 closed, lap 31 opened over 1,744 people.</td><td>Three details on Dudley J. Edouard, 30,100 subscribers.</td></tr>
+        <tr><td class="num">23:00:52Z</td><td>Third pass, 150 people. Websites resolved for 115 of them this time. One new detail.</td><td>A website for Dior Ray, 78,300 subscribers.</td></tr>
+        <tr><td class="num">05:01:44Z</td><td>Fourth pass, 150 people, a website resolved for every single one. The methods turned up 608 things and 607 were already on file.</td><td>A website for Bodied By Turista, 3,270 subscribers.</td></tr>
+        <tr class="total"><td class="num">by 08:00Z</td><td>21 details on 6 people, 1 address, 0 people moved.</td><td><code>parked_today: 0</code>, and the status move list is empty and complete.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>The three questions</h2>
+
+  <div class="q">
+    <div class="ask"><span class="qn">1</span><span>549 people walked, one address, and that one dead. Is something broken?</span></div>
+    <p>
+      <b>No. The book is spent, and every number says so in a different way.</b> This is the
+      thirty-first pass over the same 1,744 people. Of the 1,262 things the collection methods
+      turned up today, <span class="pill">1,241</span> were details already on file, which is
+      <span class="pill">98.3%</span>. The last pass of the night resolved a website for every one
+      of its 150 people and found one thing nobody had. A pass that can reach every website and
+      still find nothing new has nothing left to find on those people.
+    </p>
+    <p>
+      The rate is the clearest version. One address from 549 people walked is
+      <span class="pill">0.18%</span>. The prior seven days ran 13 addresses off similar walking,
+      and the nine days on the chart above moved 11 people in total. Today is the low end of a
+      range that has been low all month, not a step off a cliff.
+    </p>
+    <p>
+      <b>The guard that refused most of the candidate websites is doing its job, and it is not
+      buyable.</b> Across the cycle the web search ran <span class="pill">294</span> times, came
+      back with <span class="pill">227</span> candidate websites, and the ownership guard accepted
+      <span class="pill">31</span> of them. It refused 196 because the page could not be tied to
+      that creator. Only <span class="pill">4</span> searches were refused for payment, so almost
+      none of this is a credit problem and more credit buys almost none of it back. The guard
+      exists because the 2026-08-18 audit found the lane filing strangers&rsquo; contact details
+      against creators, and a refused candidate is the correct outcome, not a loss.
+    </p>
+    <p class="muted">
+      Worth noting because it is the one genuinely good reading today: yesterday&rsquo;s fix to how
+      a pass names its own website trouble held on its first full cycle. The two passes that
+      resolved almost nothing both read <code>ownership_gate</code>, the name meaning &ldquo;money
+      changes nothing here&rdquo;, and the two clean passes read <code>resolution_ok</code>. Before
+      yesterday all four would have read <code>resolution_ok</code> and the day would have looked
+      like a resolution problem it is not.
+    </p>
+  </div>
+
+  <div class="q">
+    <div class="ask"><span class="qn">2</span><span>A whole cycle at zero. What actually caused it?</span></div>
+    <p>
+      <b>Four standing decisions and two outages only you can clear. No faults.</b> There were
+      <span class="pill">0</span> fatal error signatures in the logs, no halt flag, and every lane
+      did exactly what its own state file says it should. Laid out plainly:
+    </p>
+    <p>
+      Discovery of new channels has been off for <span class="pill">114</span> days on your
+      2026-09-08 order, so no new people enter the book. Sending has been off for
+      <span class="pill">31</span> days on your 2026-11-30 order, so nothing leaves the shelf. The
+      Apify address lane has been off since your 12-08 flag, on its 228th skipped tick, and its own
+      candidate book has been empty for 34 cycles anyway. The reply lane went off with the rest of
+      the outbound timers, so a creator saying yes reaches no instrument at all.
+    </p>
+    <p>
+      The two that are not decisions: SmartLead has refused the API key for
+      <span class="pill">261.2</span> hours, and the transcript provider has been switched off for
+      <span class="pill">345.6</span>. Both are yours alone. The key lives in the
+      operator-managed env bank and no agent here may touch it.
+    </p>
+    <p>
+      So a zero day was the expected output of this configuration, and the one lane still allowed to
+      produce produced one address that bounced. That is the whole day.
+    </p>
+  </div>
+
+  <div class="q">
+    <div class="ask"><span class="qn">3</span><span>If nothing is broken, why did the report look like a four-lane outage?</span></div>
+    <p>
+      <b>Because the file that calls itself the authoritative snapshot had no record of your
+      discovery pause.</b> Nine of its fields read as a failure this morning:
+      <code>fresh_finding_dead: true</code>, <code>campaign.sessions_started: 0</code>, and all five
+      discovery lanes publishing a state file thousands of hours old with <code>stale</code> or
+      <code>book_drained</code> set. That is the exact shape the mid-July debriefs were written
+      about, when the term engine really was blocked and the finder really was starving.
+    </p>
+    <p>
+      Your order did reach the agent writing this, but only as prose in the prompt that starts it.
+      The flag file has sat in the same folder as the snapshot for 114 days and the snapshot never
+      read it. That is backwards from the reason the supply-health block exists at all: that block
+      was added in July because a real outage was invisible in the authoritative JSON, and this is
+      the same defect with the sign flipped, an intended stop reading as a fault. Anyone who gets
+      the file without the prompt, a later audit, an automated fix agent, a human scrolling the
+      snapshots, has every reason to go &ldquo;repair&rdquo; a lane you switched off on purpose.
+    </p>
+    <p>
+      <b>Fixed and checked.</b> The snapshot now carries a <code>discovery_paused</code> block with
+      your order in your own words, dated from the order itself rather than the file&rsquo;s
+      timestamp so a touched file cannot re-date a months-old instruction to today. Each discovery
+      lane carries <code>paused_by_order</code>, and <code>fresh_finding_dead</code> now sits beside
+      <code>fresh_finding_dead_expected</code> so the true reading cannot be mistaken for a fault.
+      Checked both ways against the live flag and against a missing one: 114.3 days, your sentence
+      extracted whole, and the no-flag branch correctly reports that discovery is not paused.
+    </p>
+  </div>
+
+  <h2>What broke, and what is fixed</h2>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>What</th><th>Reading</th><th>State</th></tr>
+      </thead>
+      <tbody>
+        <tr class="fix">
+          <td><b>A paused pipeline read as a broken one</b></td>
+          <td>Nine fields in the snapshot published the shape of a four-lane outage, with nothing anywhere in the file saying discovery was switched off on purpose 114 days ago. The flag saying so lives in the same folder.</td>
+          <td><b>Fixed.</b> A <code>discovery_paused</code> block carrying your order and its age, <code>paused_by_order</code> on every lane, and <code>fresh_finding_dead_expected</code> next to the field it qualifies. Typecheck clean, selftest passing, both branches run against the live flag.</td>
+        </tr>
+        <tr>
+          <td><b>The recovery book has nothing left on it</b></td>
+          <td>Lap 31 of 1,744 people. 98.3% of findings already on file, one address from 549 people walked, and that one undeliverable.</td>
+          <td><b>Needs a decision.</b> Not a repair. See the first recommendation.</td>
+        </tr>
+        <tr>
+          <td><b>SmartLead refuses the API key</b></td>
+          <td><code>401 Invalid API Key</code> since 2026-12-20 10:46Z, 261.2 hours. This morning&rsquo;s send took 11 parked leads and spent nothing on them.</td>
+          <td><b>Needs you.</b> The key lives in the operator-managed env bank and no agent may touch it.</td>
+        </tr>
+        <tr>
+          <td><b>Transcript provider switched off</b></td>
+          <td>Decodo answers <code>403 user is disabled</code>, Supadata behind it answers 429. 345.6 hours standing, 101.6 of them in this block, holding 31 people.</td>
+          <td><b>Needs you.</b> A support ticket or a replacement. Still small: 31 people, not a backlog.</td>
+        </tr>
+        <tr>
+          <td><b>85 suspended mailboxes nothing can release</b></td>
+          <td>The band gate holds them in its own name and needs the mailbox list to lift one. The list needs the dead key. It has judged nobody on 37 consecutive runs and names the <code>401</code> itself.</td>
+          <td><b>Clears when the key does.</b> The repair lives in the automation repo, not in these five.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>What is still running, checked lane by lane</h2>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>Lane</th><th>This cycle</th><th>Verdict</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Recovery lane (collect)</td>
+          <td>4 passes, 549 people, 21 details on 6 of them, 1 address. Lap 30 closed and 31 opened, book 1,744, stranded 3, 98.3% of findings already on file.</td>
+          <td><b>Working, and out of road.</b> It was the only lane allowed to produce anything.</td>
+        </tr>
+        <tr>
+          <td>Recovery lane (verify)</td>
+          <td>6 runs, 1 with work: 1 address checked, 0 good, 0 people flipped, 1 with no deliverable address. Nothing refused on ownership, no credit trouble.</td>
+          <td>Did its job the once it had something to do. The other five found an empty queue.</td>
+        </tr>
+        <tr>
+          <td>Website resolution</td>
+          <td>262 of 549 came back with no website (47.7%), split 90% / 93% / 23% / 0% across the four passes. 294 web searches, 227 candidate sites, 31 accepted, 196 refused by the ownership guard, 4 refused for payment.</td>
+          <td><b>Named correctly for the first time.</b> The two bad passes read <code>ownership_gate</code>, which is yesterday&rsquo;s fix working. Almost nothing here is buyable.</td>
+        </tr>
+        <tr>
+          <td>Enrichment chain</td>
+          <td>0 batches. Gate shut the whole cycle: 101.6h this block, 345.6h for the refusal behind it. Unit active, probing every 30 minutes, holding 31 people.</td>
+          <td>Alive and waiting on something that will not come back by itself.</td>
+        </tr>
+        <tr>
+          <td>Apify address recovery</td>
+          <td>0 batches, 228th tick skipped on your 12-08 flag. Its own candidate book has been empty for 34 cycles.</td>
+          <td>Paused on purpose, over a book that was empty anyway.</td>
+        </tr>
+        <tr>
+          <td>Discovery (all lanes)</td>
+          <td>0 new channels, every sweep idle, 114 days.</td>
+          <td>Paused on purpose since 2026-09-08, and the snapshot finally says so.</td>
+        </tr>
+        <tr>
+          <td>Sending</td>
+          <td>0 emails, day 31. Timers off since 11-30. Nobody reached for the first time on any of the eight days to 12-30. 4,985 written-ready people on the shelf.</td>
+          <td>Off by your order.</td>
+        </tr>
+        <tr>
+          <td>Reply lane</td>
+          <td>0 runs, unit disabled since 11-30.</td>
+          <td>Off with the rest of the outbound timers.</td>
+        </tr>
+        <tr>
+          <td>Mailbox gates</td>
+          <td>Band gate judged nobody on 37 consecutive runs, 278.9h stale, 85 suspensions it owns and cannot release. Health gate 285.2h stale, same 401.</td>
+          <td>Both blind on one dead key. Clears when the key does.</td>
+        </tr>
+        <tr>
+          <td>YouTube keys</td>
+          <td>15 of 66 working, 50 over quota, 1 blocked, measured 20 minutes after the daily reset.</td>
+          <td>Does not bite. The dead keys bought keyword search, which is paused.</td>
+        </tr>
+        <tr>
+          <td>Spend</td>
+          <td>$7.26 Anthropic, all of it a debrief run, against a $75 soft ceiling. OpenRouter $0.57 across the whole account, $279.47 left.</td>
+          <td>Both fine. The OpenRouter rate fell again, from $1.60 to $0.57, on a cycle that enriched nobody.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>What to do next</h2>
+
+  <ol class="recs">
+    <li>
+      <b>Decide what refills the recovery book.</b> Still first, and today is the sharpest version
+      of the argument yet. One address from 549 people walked, on lap 31, with 98.3% of everything
+      found already on file, and that one address was dead. The lane is not failing. It has been
+      over these 1,744 people thirty times and there is nothing left on most of them. The two
+      things that would refill it are lifting the discovery pause or restarting the Apify address
+      lane, and that lane ran out of candidates in November, so money alone does not restart it.
+      This is a supply decision, and nothing downstream of it improves until you make it.
+    </li>
+    <li>
+      <b>Replace the SmartLead API key.</b> Twelfth morning, 261 hours. One dead key stops every
+      email, the inbox health check and the mailbox band gate at once, and holds 85 mailboxes
+      suspended with nothing able to release them. That stranded count only grows while the key is
+      dead. Yours alone.
+    </li>
+    <li>
+      <b>Fix the transcript account.</b> 345.6 hours standing. Ranked below the key because it is
+      holding 31 people rather than a backlog, and it stays on the list because a dead provider
+      gets expensive the moment supply comes back, which is the same decision as the first item.
+    </li>
+    <li>
+      <b>Decide whether sending comes back on.</b> Thirty-one days off by your own order, so the
+      zero is an instruction and not a fault. 4,985 written-ready people are sitting there and
+      nobody new has been reached on any of the eight days this report can see. A new key alone
+      does not change that, and the reply lane is off too, so a yes today would reach nothing.
+    </li>
+    <li>
+      <b>Nothing here needs watching this week.</b> Said plainly so it is not mistaken for an
+      omission. Zero fatal errors, no halt flag, no runaway spend, no lane doing something it was
+      not told to. The pipeline is idling correctly on four of your own switches and two dead
+      accounts. The next useful change is a decision, not a repair.
+    </li>
+  </ol>
+
+  <div class="foot">
+    <b>Grounding.</b> Every figure above comes from
+    <code>logs/autopilot-debrief-2026-12-31.json</code>, covering 2026-12-30 08:00Z to
+    2026-12-31 08:00Z, except three readings taken directly and named where they appear: the 21
+    contact details with their timestamps, channel names and subscriber counts, queried from
+    <code>leads.contact_points</code> joined to <code>leads.lead_candidates</code>; the four collect
+    passes and the one verify run that had work, read from the recovery lane&rsquo;s own systemd
+    journal; and this morning&rsquo;s 11-lead send line from
+    <code>logs/orchestrator-2026-12-31.jsonl</code>, which sits 20 minutes past the cycle boundary.
+    <b>Verified, not assumed:</b> the fix was run against the live flag file and against a missing
+    one before it was committed, returning 114.3 days and your sentence extracted whole in the
+    first case and a correct &ldquo;not paused&rdquo; in the second. Typecheck clean and the
+    debrief selftest passing. <b>One limit, stated plainly:</b> today&rsquo;s snapshot was written
+    before the fix, so the new fields appear from tomorrow&rsquo;s cycle onward. The fix also
+    changes only what the file <i>says</i>, not what any lane <i>does</i>. Lifting the discovery
+    pause is your call and no agent here will touch the flag.
+  </div>
+
+</div>
