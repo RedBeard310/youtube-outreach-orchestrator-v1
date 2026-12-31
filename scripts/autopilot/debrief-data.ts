@@ -5516,6 +5516,11 @@ function discoveryMethodsHealth(
   untilMs: number,
   byMethod: Record<string, number>,
   byMethodPitchable: Record<string, number>,
+  // Casey's discovery pause (2026-09-08). Stamped onto every lane because the idle
+  // shape and the broken shape are identical from in here — zero runs, a state file
+  // months old, a drained book — and only the flag tells them apart. See
+  // discoveryPausedFacts().
+  pausedByOrder: boolean,
 ): Record<string, unknown> {
   const work = (key: string): SweepWork =>
     sweepWorkInCycle(SWEEP_SESSION_DIRS[key]!, sinceMs, untilMs);
@@ -5554,6 +5559,7 @@ function discoveryMethodsHealth(
     const book = seedBook(counts, adv.seeds_advanced);
     const dk = LANE_DISCOVERY_KEY[key] ?? key;
     return {
+      paused_by_order: pausedByOrder,
       ...w,
       ...adv,
       ...book,
@@ -6344,6 +6350,77 @@ function netNewChannelsWritten(sinceMs: number): { total: number; passes_with_wr
     }
   }
   return { total, passes_with_writes: passesWithWrites };
+}
+
+/**
+ * Whether Casey's standing order to stop finding new channels is still in force.
+ *
+ * WHY (2026-12-31). Nine fields in this snapshot read as a multi-lane outage on a
+ * paused pipeline, and not one of them says why. `supply_health.fresh_finding_dead`
+ * is true, `campaign.sessions_started` is 0, and all five lanes in
+ * `discovery_methods_health` publish `hours_since_update` in the THOUSANDS with
+ * `stale` or `book_drained` set — the exact shape the 07-17 to 07-23 block-era
+ * debriefs were written about. It is the opposite: Casey stopped ALL discovery of
+ * new channels on 2026-09-08 so every resource goes into enriching the leads we
+ * already have, and the flag file saying so has sat in this very directory for
+ * 114 days.
+ *
+ * The standing order already reaches the agent, but only through PROSE — the
+ * debrief prompt in debrief.sh and the check-in prompt in checkin.sh both recite
+ * it, and checkin.ts reads the flag directly. This file, which calls itself the
+ * authoritative snapshot and is the artifact that outlives the prompt, carried no
+ * record of it at all. That is backwards: `supply_health` exists because a real
+ * outage was invisible in the authoritative JSON (07-22), and this is the same
+ * defect with the sign flipped — an INTENDED stop that reads as a fault. A reader
+ * who gets the JSON without the prompt (a later audit, a fix-agent, a human
+ * scrolling the snapshots) has every reason to "repair" a lane Casey switched off,
+ * which the flag file spells out in capitals is the thing not to do.
+ *
+ * Dated from the order inside the file, not the file's mtime, because a flag that
+ * gets touched (a re-write, an rsync, a restic restore) would otherwise re-date a
+ * months-old instruction to today and make the pause look new. mtime is the
+ * fallback when the text carries no date.
+ *
+ * Fails soft like everything else here: an unreadable flag still reports
+ * `active: true`, because the flag EXISTING is the instruction and its prose is
+ * only the explanation.
+ */
+function discoveryPausedFacts(nowMs: number): Record<string, unknown> {
+  const flag = join(LOGS, 'discovery-paused.flag');
+  const note =
+    'Casey stopped ALL discovery of NEW channels on 2026-09-08. While `active` is true, ' +
+    'a stopped sweep, a stale sweep state file, a disabled timer, a dry term pool, ' +
+    'campaign.sessions_started:0, supply_health.fresh_finding_dead:true and zero new ' +
+    'channels are the INTENDED state and must never be reported as an anomaly, an ' +
+    'incident or a stalled lane. Do not re-enable, restart or "repair" any discovery ' +
+    'lane, and do not edit or remove the flag — only Casey lifts it. Enrichment, the ' +
+    'Bloodhound recovery lane, Apify endspec, dnc-sync and `npm run send` are NOT ' +
+    'covered by the pause and a fault in any of those is still a fault.';
+  if (!existsSync(flag)) {
+    return {
+      active: false, since_iso: null, days: null, order: null,
+      flag_path: flag, note: `No flag at flag_path, so discovery is NOT paused. ${note}`,
+    };
+  }
+  let text = '';
+  try { text = readFileSync(flag, 'utf8'); } catch { /* unreadable — the flag still stands */ }
+  // "paused ALL discovery of new channels on 2026-09-08, until further notice."
+  const dated = /\bon (\d{4}-\d{2}-\d{2})\b/.exec(text)?.[1] ?? null;
+  let sinceISO: string | null = dated ? `${dated}T00:00:00.000Z` : null;
+  if (!sinceISO) {
+    try { sinceISO = new Date(statSync(flag).mtimeMs).toISOString(); } catch { /* raced */ }
+  }
+  // The order in Casey's own words, from the first quoted block in the flag.
+  const quoted = /"([^"]{10,600})"/s.exec(text)?.[1] ?? null;
+  return {
+    active: true,
+    since_iso: sinceISO,
+    days: sinceISO === null ? null
+      : Math.round(((nowMs - Date.parse(sinceISO)) / 86_400_000) * 10) / 10,
+    order: quoted === null ? null : quoted.replace(/\s+/g, ' ').trim(),
+    flag_path: flag,
+    note,
+  };
 }
 
 /**
@@ -8264,6 +8341,7 @@ async function main(): Promise<void> {
   const freshPitchableSum = sum('finder_run', 'fresh_pitchable');
   const netNew = netNewChannelsWritten(sinceMs);
   const nowMs = now.getTime();
+  const discoveryPaused = discoveryPausedFacts(nowMs);
   const supplyHealth = {
     // Fresh FINDING — two independent lenses on the same question ("did the finder surface
     // net-new channels this cycle?"), both distinct from discovered_today (inflated by
@@ -8278,6 +8356,12 @@ async function main(): Promise<void> {
     // hundreds+ (even the weakest post-block days cleared this easily); block-era dead days sit
     // at ~7–19. Keyed off the hard count, not the flaky per-pass counter.
     fresh_finding_dead: netNew.total < 30,
+    // READ THIS BEFORE READING `fresh_finding_dead` AS A FAULT (2026-12-31). Casey's
+    // discovery pause makes every finding figure above zero BY INSTRUCTION, so on a paused
+    // cycle `fresh_finding_dead: true` is the pipeline obeying him and not a supply outage.
+    // Full order and its age in the top-level `discovery_paused` block.
+    discovery_paused: discoveryPaused.active,
+    fresh_finding_dead_expected: discoveryPaused.active === true,
     autocomplete_blocked: blockStart !== null,
     autocomplete_blocked_since: blockStart,
     autocomplete_blocked_days: blockStart === null ? 0
@@ -9000,7 +9084,10 @@ async function main(): Promise<void> {
       by_discovery_method: byMethod,
       by_discovery_method_pitchable: byMethodPitchable,
     },
-    discovery_methods_health: discoveryMethodsHealth(sinceMs, Date.parse(untilISO), byMethod, byMethodPitchable),
+    discovery_paused: discoveryPaused,
+    discovery_methods_health: discoveryMethodsHealth(
+      sinceMs, Date.parse(untilISO), byMethod, byMethodPitchable, discoveryPaused.active === true,
+    ),
     campaign: {
       sessions_started: count('start'),
       sessions_done: count('done'),
