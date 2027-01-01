@@ -1,4 +1,4 @@
-import { apifyTickFacts, bulkRewriteShape, chainGateSelfClearing, reviewStatusMoves, bandGateFacts, bandGateIdle, condenseInboxReason, condenseWriterSkip, notLiveReasonMoves, notLiveReasonTally, splitInboxReasons, fleetFacts, inboxGateFacts, apifyBatchFacts, apifyIdleCause, apifyLedgerLine, apifyCycleExpired, NO_PUSH_OUTCOME, normalizePushReason, offerFromBatchId, openRouterRunwayAlarm, OPENROUTER_RATE_MAX_AGE_H, siegeApprovedLeadIds, siegePlanLeadIds, siegePushOutcome, classifyKeyProbe, cyclePacificDay, costWindows, enrichmentChainFacts, enrichmentChainState, isSendingDay, perEnrichedLeadCost, PER_LEAD_SAMPLE_FLOOR, projectRecoveryBudget, MAX_MISSING_DEBRIEFS, missingDebriefs, agentReportedError, debriefOutageAlarm, NO_UNIT, timerSwitch, pushRunVerdict, siegeRunAlarm, unitStartedAt, sendPlanHealth, siegePlanFacts, followupReserveRate, summarizeSendLines, isVerifiedOrBeyond, laneYield, priorAdvanceSource, priorSeedsAdvanced, priorSeedsWalked, reconcileAdvanced, sessionSeedsAdvanced, sessionStartMs, walkRateTrend } from './debrief-data.ts';
+import { haltFlagScope, apifyTickFacts, bulkRewriteShape, chainGateSelfClearing, reviewStatusMoves, bandGateFacts, bandGateIdle, condenseInboxReason, condenseWriterSkip, notLiveReasonMoves, notLiveReasonTally, splitInboxReasons, fleetFacts, inboxGateFacts, apifyBatchFacts, apifyIdleCause, apifyLedgerLine, apifyCycleExpired, NO_PUSH_OUTCOME, normalizePushReason, offerFromBatchId, openRouterRunwayAlarm, OPENROUTER_RATE_MAX_AGE_H, siegeApprovedLeadIds, siegePlanLeadIds, siegePushOutcome, classifyKeyProbe, cyclePacificDay, costWindows, enrichmentChainFacts, enrichmentChainState, isSendingDay, perEnrichedLeadCost, PER_LEAD_SAMPLE_FLOOR, projectRecoveryBudget, MAX_MISSING_DEBRIEFS, missingDebriefs, agentReportedError, debriefOutageAlarm, NO_UNIT, timerSwitch, pushRunVerdict, siegeRunAlarm, unitStartedAt, sendPlanHealth, siegePlanFacts, followupReserveRate, summarizeSendLines, isVerifiedOrBeyond, laneYield, priorAdvanceSource, priorSeedsAdvanced, priorSeedsWalked, reconcileAdvanced, sessionSeedsAdvanced, sessionStartMs, walkRateTrend } from './debrief-data.ts';
 import { lostCohort, replyLaneFacts } from './debrief-data.ts';
 import { aggregateCollectPasses, collectPasses, trailingTruncatedCollectPasses } from '../../src/recovery/bloodhound-lane.ts';
 import { MAX_SHELF_STRANDED_IDS, recoveredTally, shelfTally, type ShelfRow } from '../../src/db.ts';
@@ -1551,6 +1551,45 @@ ok('no ledger line is unknown, not a live allowance',
   apifyCycleExpired(null, '2026-12-01T08:00:00.000Z'), null);
 ok('an unparseable cycle end is unknown, not a live allowance',
   apifyCycleExpired('November', '2026-12-01T08:00:00.000Z'), null);
+
+// haltFlagScope — a pause scoped to a month must stop reading as a standing decision
+// once that month ends. It never lifts the flag; it only dates the reason. (2027-01-01)
+const DEC_FLAG = "Paused 2026-12-08T19:24:51Z by Claude on Casey's instruction: December use is"
+  + ' capped near the $19 plan credit (one manual 150-channel batch). The timer must not spend past it.'
+  + '\nDelete this file to resume the lane.\n';
+ok('the live flag names December and January is past it',
+  haltFlagScope(DEC_FLAG, null, '2027-01-01T08:00:00.000Z').scope_expired, true);
+ok('the same flag read inside December has not expired',
+  haltFlagScope(DEC_FLAG, null, '2026-12-20T08:00:00.000Z').scope_expired, false);
+ok('the scope ends on the last day of the named month',
+  haltFlagScope(DEC_FLAG, null, '2027-01-01T08:00:00.000Z').scope_ends, '2026-12-31');
+ok('the flag is dated from its own stamp, not the mtime',
+  haltFlagScope(DEC_FLAG, '2027-01-01T03:00:00.000Z', '2027-01-01T08:00:00.000Z').written_at,
+  '2026-12-08T19:24:51Z');
+ok('the reason is the sentence after the colon, untouched',
+  haltFlagScope(DEC_FLAG, null, '2027-01-01T08:00:00.000Z').reason,
+  'December use is capped near the $19 plan credit (one manual 150-channel batch).'
+  + ' The timer must not spend past it.');
+ok('a month behind the written month means the one ahead',
+  haltFlagScope("Paused 2026-12-08T19:24:51Z by Claude: January is capped.", null,
+    '2027-01-15T08:00:00.000Z').scope_expired, false);
+ok('and that January closes at the end of 2027-01',
+  haltFlagScope("Paused 2026-12-08T19:24:51Z by Claude: January is capped.", null,
+    '2027-02-01T08:00:00.000Z').scope_ends, '2027-01-31');
+ok('a pause naming no month has no stated end, which is not an expired one',
+  haltFlagScope("Paused 2026-12-08T19:24:51Z by Claude: paused until further notice.", null,
+    '2027-06-01T08:00:00.000Z').scope_expired, null);
+ok('but its reason still reads',
+  haltFlagScope("Paused 2026-12-08T19:24:51Z by Claude: paused until further notice.", null,
+    '2027-06-01T08:00:00.000Z').reason, 'paused until further notice.');
+ok('an unreadable flag is a standing pause, not an expired one',
+  haltFlagScope(null, null, '2027-01-01T08:00:00.000Z').scope_expired, null);
+ok('an undated flag falls back to its mtime',
+  haltFlagScope('December use is capped.', '2026-12-08T19:24:51.000Z',
+    '2027-01-01T08:00:00.000Z').written_at, '2026-12-08T19:24:51.000Z');
+ok('a flag with no colon carries no reason and no scope',
+  haltFlagScope('Paused 2026-12-08T19:24:51Z — December only', null,
+    '2027-01-01T08:00:00.000Z').scope_ends, null);
 ok('an unread allowance affords an unknown number of channels, never 0',
   (() => { const p = projectRecoveryBudget({
     spendableUsd: null, pricePerRun: 0.0702, recoveredInCycle: 286, channelsInCycle: 578,
