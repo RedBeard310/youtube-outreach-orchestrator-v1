@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lead Run Debrief 2027-01-02</title>
+<style>
+  :root {
+    --bg: #f4f6f8; --panel: #ffffff; --panel-2: #eef2f5; --ink: #16202a; --ink-soft: #4a5b69;
+    --line: #d8e0e6; --teal: #0d7d7d; --teal-soft: #0d7d7d22; --amber: #b8760a; --amber-soft: #b8760a1a;
+    --red: #b23b3b; --red-soft: #b23b3b18; --good: #1f8a5b; --shadow: 0 1px 2px #16202a0d, 0 8px 24px #16202a0a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e141a; --panel: #161f28; --panel-2: #1c2731; --ink: #e7edf2; --ink-soft: #9fb0bd;
+      --line: #263442; --teal: #3fc3c3; --teal-soft: #3fc3c31f; --amber: #e0a94a; --amber-soft: #e0a94a1c;
+      --red: #e07a7a; --red-soft: #e07a7a1c; --good: #55c48c; --shadow: 0 1px 2px #0006, 0 10px 30px #0004;
+    }
+  }
+  :root[data-theme="light"] {
+    --bg: #f4f6f8; --panel: #ffffff; --panel-2: #eef2f5; --ink: #16202a; --ink-soft: #4a5b69;
+    --line: #d8e0e6; --teal: #0d7d7d; --teal-soft: #0d7d7d22; --amber: #b8760a; --amber-soft: #b8760a1a;
+    --red: #b23b3b; --red-soft: #b23b3b18; --good: #1f8a5b; --shadow: 0 1px 2px #16202a0d, 0 8px 24px #16202a0a;
+  }
+  :root[data-theme="dark"] {
+    --bg: #0e141a; --panel: #161f28; --panel-2: #1c2731; --ink: #e7edf2; --ink-soft: #9fb0bd;
+    --line: #263442; --teal: #3fc3c3; --teal-soft: #3fc3c31f; --amber: #e0a94a; --amber-soft: #e0a94a1c;
+    --red: #e07a7a; --red-soft: #e07a7a1c; --good: #55c48c; --shadow: 0 1px 2px #0006, 0 10px 30px #0004;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 940px; margin: 0 auto; padding: 40px 22px 80px; }
+  .eyebrow { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); font-weight: 600; }
+  h1 { font-size: clamp(28px, 5vw, 40px); line-height: 1.12; margin: 10px 0 6px; text-wrap: balance; letter-spacing: -.02em; }
+  h2 { font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-soft); margin: 44px 0 16px; font-weight: 700; }
+  h3 { font-size: 18px; margin: 0 0 6px; letter-spacing: -.01em; }
+  p { margin: 0 0 14px; }
+  .lede { font-size: 18px; color: var(--ink-soft); max-width: 68ch; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--amber-soft); color: var(--amber); letter-spacing: .02em; }
+  .tag.red { background: var(--red-soft); color: var(--red); }
+  .tag.good { background: var(--teal-soft); color: var(--teal); }
+  .grid { display: grid; gap: 14px; }
+  .stats { grid-template-columns: repeat(4, 1fr); margin-top: 26px; }
+  @media (max-width: 720px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; box-shadow: var(--shadow); }
+  .stat .n { font-size: 30px; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .stat .l { font-size: 12.5px; color: var(--ink-soft); margin-top: 3px; }
+  .stat .s { font-size: 12px; margin-top: 8px; font-weight: 600; }
+  .up { color: var(--good); } .down { color: var(--red); } .warn { color: var(--amber); }
+  .accent-red { border-left: 3px solid var(--red); }
+  .accent-teal { border-left: 3px solid var(--teal); }
+  .accent-amber { border-left: 3px solid var(--amber); }
+
+  .strip { display: flex; align-items: flex-end; gap: 6px; height: 150px; padding: 14px 14px 10px; overflow-x: auto; }
+  .col { flex: 1 0 44px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; }
+  .bar { width: 100%; border-radius: 3px 3px 0 0; background: var(--teal); opacity: .9; }
+  .bar.zero { background: var(--line); height: 4px !important; }
+  .bar.bad { background: var(--amber); }
+  .bar.good { background: var(--good); }
+  .col .cap { font-size: 11px; color: var(--ink-soft); margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .col .vn { font-size: 12px; font-weight: 700; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-soft); padding: 0 14px 14px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+
+  .q { border-radius: 14px; padding: 20px 22px; margin-bottom: 14px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
+  .q .ask { font-size: 17px; font-weight: 700; color: var(--ink); margin-bottom: 10px; display: flex; gap: 10px; align-items: baseline; }
+  .q .ask .qn { color: var(--red); font-weight: 800; flex: 0 0 auto; }
+  .q p { color: var(--ink-soft); }
+  .q b { color: var(--ink); }
+  .pill { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--ink); background: var(--panel-2); padding: 1px 7px; border-radius: 6px; border: 1px solid var(--line); white-space: nowrap; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; background: var(--panel-2); padding: 1px 5px; border-radius: 5px; border: 1px solid var(--line); }
+  table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+  th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); }
+  td .num { font-variant-numeric: tabular-nums; font-weight: 650; }
+  tr.total td { background: var(--panel-2); font-weight: 700; }
+  .fix td:first-child { color: var(--good); font-weight: 650; }
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); margin-bottom: 14px; }
+  ol.recs { padding-left: 0; list-style: none; counter-reset: r; margin: 0; }
+  ol.recs li { counter-increment: r; position: relative; padding: 14px 16px 14px 52px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px; box-shadow: var(--shadow); }
+  ol.recs li::before { content: counter(r); position: absolute; left: 14px; top: 14px; width: 26px; height: 26px; border-radius: 8px; background: var(--teal-soft); color: var(--teal); font-weight: 800; font-size: 14px; display: grid; place-items: center; }
+  ol.recs b { color: var(--ink); }
+  .foot { margin-top: 46px; padding: 16px 18px; border-radius: 12px; background: var(--amber-soft); border: 1px solid var(--line); font-size: 14px; color: var(--ink-soft); }
+  .foot b { color: var(--ink); }
+  .muted { color: var(--ink-soft); font-size: 13.5px; }
+  pre { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 14px; overflow-x: auto; font-size: 13px; line-height: 1.5; margin: 0 0 14px; }
+</style>
+
+<div class="wrap">
+
+  <div class="eyebrow">Lead Run Debrief &middot; YouTube outreach</div>
+  <h1>2027-01-02: one address found, and a guard that had quietly closed the same door on five good leads for eight weeks</h1>
+
+  <p class="lede">
+    The recovery lane walked <b>600 people</b> and found <b>one</b> email address. It was good, and
+    it moved a mortgage broker with <b>24,900 subscribers</b> into the pool of people ready to be
+    written to. He arrived with no research bundle, like everyone else this week, so he joined the
+    <b>33</b> parked people the shut enrichment gate is holding. The fix shipped today is upstream of
+    all of it: the guard that reads a creator&rsquo;s declared website was treating a site that had
+    moved to another country domain as a stranger&rsquo;s site, and it had been refusing five leads
+    on that basis on every single pass since 2026-11-08. Two of them are among the thirty biggest
+    high-score leads in the whole recovery book.
+  </p>
+
+  <p>
+    <span class="tag good">1 person parked, 24,900 subs, score 7</span>
+    <span class="tag">1 address in 600 walked</span>
+    <span class="tag good">website lookup healthy: 2.7% failed, 0 refused for payment</span>
+    <span class="tag good">5 leads unblocked by today&rsquo;s fix, 2 of them score 9</span>
+    <span class="tag red">SmartLead key refused 309 hours</span>
+    <span class="tag red">transcript account off 393 hours</span>
+    <span class="tag">0 emails, day 33 of your own order</span>
+    <span class="tag good">0 fatal errors, no halt flag</span>
+  </p>
+
+  <div class="grid stats">
+    <div class="card stat accent-teal">
+      <div class="n">1</div>
+      <div class="l">person parked in 24 hours</div>
+      <div class="s up">That Mortgage Guy, 24,900 subs, score 7</div>
+    </div>
+    <div class="card stat accent-teal">
+      <div class="n">5</div>
+      <div class="l">leads the shipped fix unblocks</div>
+      <div class="s up">incl. 444,000 and 244,000 subscribers, both score 9</div>
+    </div>
+    <div class="card stat accent-amber">
+      <div class="n">33</div>
+      <div class="l">parked people with no research bundle</div>
+      <div class="s warn">today&rsquo;s recovery joined the blocked pile again</div>
+    </div>
+    <div class="card stat accent-red">
+      <div class="n">309h</div>
+      <div class="l">SmartLead has refused the API key</div>
+      <div class="s down">12th failed send morning, 85 mailboxes stranded</div>
+    </div>
+  </div>
+
+  <h2>The shape of the day</h2>
+
+  <div class="card">
+    <p>
+      <b>One person moved, and the report can name him.</b> The pool ready to be written to went
+      <span class="pill">7,544</span> to <span class="pill">7,545</span> and the pool waiting on a
+      contact detail went <span class="pill">2,752</span> to <span class="pill">2,751</span>. Those
+      are the same person: Scott at That Mortgage Guy, 24,900 subscribers, financial planning, lead
+      score 7. The whole book held at <span class="pill">158,223</span>, the move list carries
+      exactly that one move and is marked complete, and there was no bulk re-stamp.
+    </p>
+    <p>
+      <b>It took four collect passes and six minutes.</b> The first pass of the cycle went out at
+      08:01:31Z. At 08:04:58Z the channel page gave his website and a mailto link on that website
+      gave <code>scott@thatmortgageguyteam.com</code>. An hour later verify checked it, found it
+      good, and flipped him across. The remaining three passes and the other five verify runs found
+      nothing to do.
+    </p>
+    <p>
+      <b>The book is as spent as it has been all week.</b> Four passes walked
+      <span class="pill">600</span> people and wrote <span class="pill">14</span> contact details
+      across <span class="pill">8</span> of them. The methods turned up
+      <span class="pill">2,354</span> things and <span class="pill">2,340</span> were details this
+      pipeline already held, which is <span class="pill">99.4%</span>. One of the fourteen was an
+      email address. The prior seven days produced 103 details and 8 addresses on the same
+      machinery, so today ran at roughly the week&rsquo;s own rate and slightly below it on the
+      only number that matters.
+    </p>
+    <p>
+      <b>Website lookup is healthy and no part of it is a money problem.</b> Sixteen of 600 people
+      came back with no website, which is <span class="pill">2.7%</span>, and all four passes read
+      <code>resolution_ok</code>. The web search ran <span class="pill">22</span> times across the
+      whole cycle, returned 16 candidate sites, 6 were accepted and 10 refused by the ownership
+      guard. Zero searches were refused for payment.
+    </p>
+    <p>
+      <b>Enrichment did nothing again.</b> The transcript gate has been shut
+      <span class="pill">149.6</span> hours in this block, on a provider refusal standing for
+      <span class="pill">393.6</span> hours. Bundled held at <span class="pill">7,512</span>, ready
+      to write held at <span class="pill">4,985</span>, and the parked people with no bundle went
+      <span class="pill">32</span> to <span class="pill">33</span>. That one is the person recovered
+      today. This is the sixth consecutive morning the shelf has not moved.
+    </p>
+    <p>
+      <b>Nothing was written or sent, for the thirty-third day.</b> The outbound timers have been off
+      since 2026-11-30 by your own order, and the report names that switch as the binding
+      constraint. Nobody has been reached for the first time on any of the eight days to 01-01. The
+      08:20Z send inside this cycle took <span class="pill">11</span> parked leads and was refused at
+      the key check before a word was written, and this morning&rsquo;s repeat makes twelve failed
+      send mornings in a row since 12-22.
+    </p>
+  </div>
+
+  <h2>People parked per day, last nine days</h2>
+
+  <div class="tablewrap">
+    <div class="strip">
+      <div class="col"><div class="vn">2</div><div class="bar" style="height:33%"></div><div class="cap">12-25</div></div>
+      <div class="col"><div class="vn">0</div><div class="bar zero"></div><div class="cap">12-26</div></div>
+      <div class="col"><div class="vn">0</div><div class="bar zero"></div><div class="cap">12-27</div></div>
+      <div class="col"><div class="vn">1</div><div class="bar" style="height:17%"></div><div class="cap">12-28</div></div>
+      <div class="col"><div class="vn">1</div><div class="bar" style="height:17%"></div><div class="cap">12-29</div></div>
+      <div class="col"><div class="vn">3</div><div class="bar good" style="height:50%"></div><div class="cap">12-30</div></div>
+      <div class="col"><div class="vn">0</div><div class="bar zero"></div><div class="cap">12-31</div></div>
+      <div class="col"><div class="vn">1</div><div class="bar" style="height:17%"></div><div class="cap">01-01</div></div>
+      <div class="col"><div class="vn">1</div><div class="bar" style="height:17%"></div><div class="cap">01-02</div></div>
+    </div>
+    <div class="legend">
+      <span><span class="dot" style="background:var(--good)"></span>three or more</span>
+      <span><span class="dot" style="background:var(--teal)"></span>one or two</span>
+      <span><span class="dot" style="background:var(--line)"></span>nobody</span>
+      <span>Nine days, 9 people. Read off each morning&rsquo;s own snapshot.</span>
+    </div>
+  </div>
+
+  <h2>The day&rsquo;s fourteen contact details, and the one person they moved</h2>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>Time</th><th>What happened</th><th>Who</th></tr>
+      </thead>
+      <tbody>
+        <tr><td class="num">08:01:31Z</td><td>First collect pass dispatched, 150 people. Lap 31 running over a book of 1,742.</td><td>Ordinary tier of the book, as all four passes were.</td></tr>
+        <tr><td class="num">08:04:58Z</td><td>The channel page gave a website, and eleven milliseconds later <b>a mailto link on that website gave a business email address</b>.</td><td>That Mortgage Guy, 24,900 subscribers, financial planning, score 7, host Scott.</td></tr>
+        <tr><td class="num">08:05:59Z</td><td>The structured data on a site gave a company name. No address.</td><td>Real Estate Bae TV, 3,020 subscribers.</td></tr>
+        <tr><td class="num">09:01:20Z</td><td><b>Verify checked the one address, found it good, and flipped him into the writing pool.</b></td><td>1 checked, 1 valid, 1 flipped, 0 refused on ownership, nothing undeliverable.</td></tr>
+        <tr><td class="num">14:01:47Z</td><td>Second collect pass, 150 people. Two websites, no addresses.</td><td>Mitch Gourley (54,500 subs) and Paradigm Climbing (29,100 subs).</td></tr>
+        <tr><td class="num">21:00:35Z</td><td>Third collect pass. Two company names and a website, no addresses.</td><td>The Consult Before The Cut (5,940 subs, score 9) and Spencer Kozej (29,900 subs).</td></tr>
+        <tr><td class="num">04:02:01Z</td><td>Fourth collect pass. Five social profiles on one creator and a website on another, no addresses.</td><td>That Good Pain (100,000 subs) and Scott Redgate (7,440 subs).</td></tr>
+        <tr class="total"><td class="num">by 08:00Z</td><td>14 details on 8 people, 1 address, 1 person moved.</td><td><code>parked_today: 1</code>, and the status move list is that one move and complete.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="muted">
+    Worth knowing for the week ahead: five of the eight people who gave up a detail today have
+    between 7,440 and 100,000 subscribers and still have no usable address. The lane is finding
+    websites and social accounts for sizeable creators and almost no mailboxes.
+  </p>
+
+  <h2>The three questions</h2>
+
+  <div class="q">
+    <div class="ask"><span class="qn">1</span><span>One address in 600 people. Is the lane working, or is it grinding?</span></div>
+    <p>
+      <b>It is working exactly as it did yesterday, on a book with almost nothing left on it.</b>
+      This is lap 31 over the same 1,741 people, and <span class="pill">2,340</span> of the
+      <span class="pill">2,354</span> things the methods turned up were already on file. That is
+      99.4%, and it has been in that band for ten days. One address from 600 walked is
+      <span class="pill">0.17%</span>, against 8 addresses in the prior seven days, which is about
+      1.1 a day. Today sits just under that.
+    </p>
+    <p>
+      <b>Nothing in the machinery is failing.</b> Verify ran six times, had work once, and did it.
+      The other five found an empty queue, which is a drained queue and not a stuck lane. No credit
+      ran out, nothing was refused on ownership, no run failed. Website lookup resolved a site for
+      97.3% of the people walked and no web search was refused for payment. Every lane that is
+      supposed to be running ran, and there were zero fatal errors and no halt flag.
+    </p>
+    <p>
+      <b>So the honest reading is supply, not health.</b> A book re-walked 31 times gives up about
+      one address a day because there is about one a day left in it. That has been the first or
+      second recommendation in every report for ten days, and it is still a decision rather than a
+      repair.
+    </p>
+  </div>
+
+  <div class="q">
+    <div class="ask"><span class="qn">2</span><span>What exactly did today&rsquo;s fix unblock, and how much is it worth?</span></div>
+    <p>
+      <b>Five leads, permanently, and two of them are large.</b> Nine of the lane&rsquo;s collection
+      methods start from the creator&rsquo;s website. When a creator&rsquo;s declared link redirects
+      to a different domain, a guard decides whether the destination is really theirs, because
+      reading a stranger&rsquo;s site would file a stranger&rsquo;s contacts under this lead. The
+      guard asks one question: does the destination domain read like the creator&rsquo;s channel
+      name? For a site that simply moved to another country domain, that question is the wrong one,
+      and the answer is no.
+    </p>
+    <p>
+      <b>Worked example.</b> Germany Trade &amp; Invest declares <code>gtai.com</code>. It redirects
+      to <code>gtai.de</code>. The guard compared <code>gtai</code> against the words in &ldquo;Germany
+      Trade &amp; Invest (GTAI)&rdquo;, needed two distinct words to match, matched one, and refused.
+      Same shape on four more: <code>drjonesdc.link</code> to <code>go.drjonesdc.com</code>,
+      <code>vanntasticfinances.com</code> to <code>vanntastic-finances.com</code> (the same name with
+      a hyphen), <code>justinsaunders.biz</code> to <code>d4y.justinsaunders.com</code>, and
+      <code>soulplayground.com</code> to <code>soulplayground.org</code>.
+    </p>
+    <p>
+      <b>The cost was paid on every pass, not once.</b> Counted across the whole collect log, those
+      five leads have been refused <span class="pill">60</span> times between them, 9 to 14 passes
+      each, since the guard shipped on 2026-11-08. Each refusal costs that lead all nine
+      website-first methods for that pass. The two biggest are
+      <b>VANNtastic! at 444,000 subscribers</b> and <b>Dr. Jones, DC at 244,000 subscribers</b>,
+      both lead score 9, both sitting at &ldquo;address is bad&rdquo;. Of the 500 score-9 leads in
+      the recovery book, those two rank 9th and 26th by size.
+    </p>
+    <p>
+      <b>What changed, and what did not.</b> A redirect that keeps the declared link&rsquo;s own
+      brand name is now treated as the same site on a different ending, which it is. The evidence is
+      the creator&rsquo;s own published link, not a guess about their name, so the bar for everybody
+      else is untouched: a hop to a link-in-bio host, a shortener or a stranger&rsquo;s company is
+      refused exactly as before, and a shared name of three letters or fewer does not count. The
+      house rule that no contact is filed unless it can be tied to that creator is enforced where it
+      always was, at the address check before anything reaches a primary column.
+    </p>
+    <p>
+      <b>Sized honestly.</b> The same guard is holding 80 leads in total, and this fix releases 5 of
+      them. The other 75 are refused because the destination carries a different brand name, such as
+      a law firm&rsquo;s domain behind a personal channel. Whether a creator&rsquo;s own declared
+      link should be trusted to a differently-named site is a judgement about how much evidence an
+      address needs, which is yours to make and is written up below as a decision, not shipped as a
+      change.
+    </p>
+  </div>
+
+  <div class="q">
+    <div class="ask"><span class="qn">3</span><span>Two dead accounts and three of your own switches. What is actually stopping money?</span></div>
+    <p>
+      <b>The transcript account, first.</b> The enrichment chain builds the research bundle every
+      email is written from. It has been waiting 393.6 hours for a transcript provider: Decodo
+      answers <code>403 user is disabled, please contact support</code>, which is an account switched
+      off rather than a service having a bad hour, and the backup behind it answers 429 to every key.
+      The report states plainly that this gate cannot clear itself. It holds 33 people now, up one a
+      day, including today&rsquo;s recovery and, from yesterday, an 18,000-subscriber score-9 real
+      estate creator. A person with no bundle cannot be written to whatever happens with the email
+      key.
+    </p>
+    <p>
+      <b>The SmartLead key, second.</b> It has been refused for 309.2 hours with
+      <code>401 Invalid API Key</code>. One dead key stops three things at once: every send, the
+      inbox health check, and the mailbox band gate. Both gates are now blind, 333 and 327 hours
+      stale, and the band gate has judged nobody on 85 consecutive runs while naming the 401 itself.
+      It holds 85 mailboxes suspended in its own name and needs the mailbox list to release any of
+      them, and that list needs the key. Nothing else can let those mailboxes back in.
+    </p>
+    <p>
+      <b>Then three switches of yours, which are not faults.</b> Sending has been off since
+      2026-11-30, discovery since 2026-09-08, and the Apify address lane since 2026-12-08. The Apify
+      pause was worded against December and the report now says so in its own field, on the fix that
+      shipped yesterday: <code>halt_scope_expired: true</code>, scope ended 2026-12-31. Lifting it
+      still buys nothing, because that lane has had no candidates since 2026-11-09 and its token
+      stopped authenticating on 11-12.
+    </p>
+    <p>
+      <b>And one number not to misread.</b> 15 of 66 YouTube keys are working, measured 20 minutes
+      after the daily reset. That looks alarming and does not bite: the dead keys bought keyword
+      search, which is paused, and the sweeps that do run use the cheap calls.
+    </p>
+  </div>
+
+  <h2>What broke, and what is fixed</h2>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>What</th><th>Reading</th><th>State</th></tr>
+      </thead>
+      <tbody>
+        <tr class="fix">
+          <td><b>A site that moved country domains read as a stranger&rsquo;s site</b></td>
+          <td>The guard on a declared website&rsquo;s redirect judges the destination by the creator&rsquo;s channel name, so <code>gtai.com</code> to <code>gtai.de</code> and <code>drjonesdc.link</code> to <code>go.drjonesdc.com</code> were refused. 60 refusals across 5 leads since 2026-11-08, every one of them costing that lead all nine website-first methods for the pass.</td>
+          <td><b>Fixed.</b> A hop that keeps the declared link&rsquo;s own brand name is the same site, judged on the link rather than the name. Short shared names, link-in-bio hosts, shorteners and differently-named destinations are all refused exactly as before. Typecheck clean, 7 new tests, all 17 redirect tests and the other four bloodhound test files passing.</td>
+        </tr>
+        <tr>
+          <td><b>Nobody can be written to without a research bundle</b></td>
+          <td>The transcript account has been switched off for 393.6 hours. 33 parked people are waiting, up from 2 when the gate first closed, and they include the two best leads the lane has recovered this week.</td>
+          <td><b>Needs you.</b> A support ticket to Decodo, or a replacement provider. The chain itself is healthy and probes every 30 minutes.</td>
+        </tr>
+        <tr>
+          <td><b>SmartLead refuses the API key</b></td>
+          <td><code>401 Invalid API Key</code> since 2026-12-20 10:46Z, 309.2 hours. Twelve failed send mornings since 12-22. This cycle&rsquo;s send took 11 parked leads and spent nothing on them.</td>
+          <td><b>Needs you.</b> The key lives in the operator-managed env bank and no agent may touch it.</td>
+        </tr>
+        <tr>
+          <td><b>85 suspended mailboxes nothing can release</b></td>
+          <td>The band gate holds them in its own name and needs the mailbox list to lift one. The list needs the dead key. It has judged nobody on 85 consecutive runs and names the <code>401</code> itself.</td>
+          <td><b>Clears when the key does.</b> The repair lives in the automation repo, not in these five.</td>
+        </tr>
+        <tr>
+          <td><b>The recovery book has almost nothing left on it</b></td>
+          <td>Lap 31 over 1,741 people, 99.4% of findings already on file, one address in 600 walked.</td>
+          <td><b>Needs a decision.</b> Not a repair. See the first recommendation.</td>
+        </tr>
+        <tr>
+          <td><b>Nine December reports were never written</b></td>
+          <td>12-03 to 12-11 each have their grounded numbers on disk and no report, because the agent&rsquo;s login had expired. The same window is where several of the faults above began.</td>
+          <td><b>Logged, not chased.</b> Only a human can re-login on the box. The numbers survive, so nothing is lost permanently.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>What is still running, checked lane by lane</h2>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>Lane</th><th>This cycle</th><th>Verdict</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Recovery lane (collect)</td>
+          <td>4 passes, 600 people, 14 details on 8 of them, 1 address. Lap 31, book 1,741, stranded 3, 99.4% of findings already on file.</td>
+          <td><b>Working, on a spent book.</b> It was the only lane allowed to produce anything, and it produced one person.</td>
+        </tr>
+        <tr>
+          <td>Recovery lane (verify)</td>
+          <td>6 runs, 1 with work: 1 address checked, 1 good, <b>1 person flipped</b>. Nothing refused on ownership, no credit trouble, no failed runs.</td>
+          <td>Did its job the once it had something to do. The other five found an empty queue.</td>
+        </tr>
+        <tr>
+          <td>Website resolution</td>
+          <td>16 of 600 with no website (2.7%), worst pass 4.0%, all four reading <code>resolution_ok</code>. 22 web searches, 16 candidates, 6 accepted, 10 refused by the ownership guard, <b>0 refused for payment</b>.</td>
+          <td><b>Healthy.</b> Nothing here is a money problem.</td>
+        </tr>
+        <tr>
+          <td>Redirect guard on declared links</td>
+          <td>42 redirects seen, 1 followed, 31 refused on the destination&rsquo;s name, 9 as a link-in-bio host, 1 because the landed page never named them. Across the whole log: 1,279 refused, 64 followed.</td>
+          <td><b>Improved today.</b> Five leads permanently unblocked; the other 75 it holds are a decision about evidence, below.</td>
+        </tr>
+        <tr>
+          <td>Enrichment chain</td>
+          <td>0 batches. Gate shut the whole cycle: 149.6h this block, 393.6h for the refusal behind it. Unit active, probing every 30 minutes, holding 33 people. Shelf frozen at 7,512 bundled and 4,985 ready to write for a sixth morning.</td>
+          <td>Alive and waiting on an account that will not come back by itself.</td>
+        </tr>
+        <tr>
+          <td>Apify address recovery</td>
+          <td>0 batches, 251st tick skipped on the 12-08 flag. No work for 1,223.6 hours. Its December pause now reads as expired, and its candidate book has been empty since 2026-11-09.</td>
+          <td>Paused on purpose, over a book that was empty anyway.</td>
+        </tr>
+        <tr>
+          <td>Discovery (all lanes)</td>
+          <td>0 new channels, every sweep idle, 116 days.</td>
+          <td>Paused on purpose since 2026-09-08, and the snapshot says so in its own field.</td>
+        </tr>
+        <tr>
+          <td>Sending</td>
+          <td>0 emails, day 33. Timers off since 11-30. Nobody reached for the first time on any of the eight days to 01-01. 4,985 written-ready people on the shelf.</td>
+          <td>Off by your order.</td>
+        </tr>
+        <tr>
+          <td>Reply lane</td>
+          <td>0 runs, unit disabled since 11-30.</td>
+          <td>Off with the rest of the outbound timers. A creator saying yes reaches no instrument.</td>
+        </tr>
+        <tr>
+          <td>Mailbox gates</td>
+          <td>Band gate judged nobody on 85 consecutive runs, 326.9h stale, 85 suspensions it owns and cannot release. Health gate 333.2h stale, same 401.</td>
+          <td>Both blind on one dead key. Clears when the key does.</td>
+        </tr>
+        <tr>
+          <td>YouTube keys</td>
+          <td>15 of 66 working, 50 over quota, 1 blocked, measured 20 minutes after the daily reset.</td>
+          <td>Does not bite. The dead keys bought keyword search, which is paused.</td>
+        </tr>
+        <tr>
+          <td>Spend</td>
+          <td>$7.07 Anthropic, all of it this debrief, against a $75 soft ceiling. OpenRouter $0.67 across the whole account for the day, $278.52 left, 416 days of runway at this rate.</td>
+          <td>Both fine. Enrichment is the only thing that spends real money and it enriched nobody.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>What to do next</h2>
+
+  <ol class="recs">
+    <li>
+      <b>Fix the transcript account.</b> Sixteen days, 393.6 hours, now holding 33 people including
+      both of this week&rsquo;s best recoveries. The account is switched off rather than struggling,
+      so it will not clear on its own, and everything downstream waits on it: a recovered person who
+      cannot be enriched cannot be written to, no matter what happens with the email key. Either a
+      support ticket to Decodo or a replacement provider.
+    </li>
+    <li>
+      <b>Replace the SmartLead API key.</b> Twelfth failed send morning, 309 hours. One dead key
+      stops every email, the inbox health check and the mailbox band gate at once, and holds 85
+      mailboxes suspended with nothing able to release them. Yours alone, because the key lives in
+      the env bank no agent may touch.
+    </li>
+    <li>
+      <b>Decide what refills the recovery book.</b> Lap 31, 99.4% of everything found already on
+      file, one address in 600 people. The two things that would refill it are lifting the discovery
+      pause or restarting the Apify address lane, and that lane ran out of candidates in November, so
+      money alone does not restart it. Nothing downstream improves until this is decided.
+    </li>
+    <li>
+      <b>Decide how much evidence a declared link buys.</b> New today and small, but it is the only
+      lever inside the lane itself. The redirect guard holds 80 leads; today&rsquo;s fix released the
+      5 where the destination keeps the creator&rsquo;s own domain name. The other 75 are cases where
+      a creator&rsquo;s own published link points at a differently-named site, usually their firm. A
+      tighter version of that, following only where the landed page names the creator, would be a
+      contained experiment. It is written up rather than shipped because loosening an identity check
+      is your call, and the 2026-08-18 audit exists because this exact thing once filed strangers&rsquo;
+      contacts under the wrong leads.
+    </li>
+    <li>
+      <b>Decide whether sending comes back on.</b> Thirty-three days off by your own order, so the
+      zero is an instruction and not a fault. 4,985 written-ready people are sitting there and nobody
+      new has been reached on any of the eight days this report can see. A new key alone does not
+      change that, and the reply lane is off too, so a yes today would reach nothing.
+    </li>
+  </ol>
+
+  <div class="foot">
+    <b>Grounding.</b> Every figure above comes from
+    <code>logs/autopilot-debrief-2027-01-02.json</code>, covering 2027-01-01 08:00Z to
+    2027-01-02 08:00Z, except four readings taken directly and named where they appear: the fourteen
+    contact details with their timestamps, values, channel names, subscriber counts and scores,
+    queried from <code>leads.contact_points</code> joined to <code>leads.lead_candidates</code>; the
+    four collect passes and the verify run that had work, read from the recovery lane&rsquo;s systemd
+    journal; the 60 refusals across five leads and the lifetime 1,279-to-64 split, counted over
+    <code>logs/bloodhound-collect.log</code>; and this morning&rsquo;s 11-lead send line from
+    <code>logs/orchestrator-2027-01-02.jsonl</code>, which sits 20 minutes past the cycle boundary.
+    <b>Verified, not assumed:</b> the five unblocked leads were looked up by id in Postgres, which is
+    where the 444,000 and 244,000 subscriber counts and both score-9 readings come from, and their
+    rank among the 500 score-9 leads in the recovery book was counted there too. The fix was
+    typechecked and run against 17 redirect tests including seven new ones and the other four
+    bloodhound test suites before it was committed. <b>Two limits, stated plainly:</b> the five leads
+    are unblocked, not recovered, because a website-first method still has to find an address on
+    those sites, and the snapshot&rsquo;s own redirect counters will show the change from the next
+    collect pass onward rather than in today&rsquo;s numbers. The discovery flag and the Apify flag
+    are both yours and no agent here will touch either.
+  </div>
+
+</div>
